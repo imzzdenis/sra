@@ -29,12 +29,23 @@ static void cb_tempo(SraCore *sra, void *userdata) {
     UpdateWindow(eng->hwnd);
 }
 
+/* Recoverable: libsracore has already rolled the previous style back
+   and keeps playing, so only report the code.  A failure during
+   startup is caught by engine_start()'s return value instead. */
 static void cb_error(SraCore *sra, int code, void *userdata) {
     char msg[32];
     (void)sra; (void)userdata;
     sprintf(msg, "ERROR(%d)", code);
     MessageBox(0, msg, "SRA Error", MB_OK | MB_ICONERROR);
-    exit(code);
+}
+
+/* Function mode + Shift on the keyboard: orderly shutdown.  Called from
+   the MIDI-IN callback thread, so post to the window instead of calling
+   PostQuitMessage(), which only works on the message-loop thread. */
+static void cb_quit(SraCore *sra, void *userdata) {
+    SraEngine *eng = (SraEngine *)userdata;
+    (void)sra;
+    PostMessage(eng->hwnd, WM_CLOSE, 0, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -52,23 +63,28 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
     InitializeCriticalSection(&eng->cs);
 }
 
-void engine_start(SraEngine *eng, int key_ch, int offset) {
+int engine_start(SraEngine *eng, int key_ch, int offset) {
     SraCallbacks cb;
+    int err;
+
     QueryPerformanceFrequency(&eng->freq);
 
     cb.on_chord  = cb_chord;
     cb.on_tempo  = cb_tempo;
     cb.on_error  = cb_error;
     cb.on_timer  = cb_timer;
+    cb.on_quit   = cb_quit;
     cb.userdata  = eng;
 
     sracore_set_callbacks(eng->sra, &cb);
     sracore_set_channel(eng->sra, key_ch, offset);
-    sracore_init(eng->sra);
+    if ((err = sracore_init(eng->sra)) != 0)
+        return err;   /* no thread started; caller reports and exits */
 
     SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
     if (!CreateThread(NULL, 0, engine_thread, eng, 0, &eng->engine_tid))
-        exit(0);
+        return 999;   /* thread creation failed */
+    return 0;
 }
 
 void engine_destroy(SraEngine *eng) {

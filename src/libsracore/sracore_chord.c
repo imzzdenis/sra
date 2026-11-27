@@ -210,7 +210,11 @@ void sra_check_key_on(SraCore *sra) {
     } else {
         /* Function mode: every key is a command or style selector */
         if (note == (SRABYTE)(CMD_SHIFT + sra->offset)) {
-            sra_do_error(sra, 0); /* exit: Shift+Func+Shift */
+            /* Shift+Func+Shift: the player asked to quit.  This used to
+               go through the error path as code 0 and call exit(); it
+               now has its own channel so the host can shut down in an
+               orderly way. */
+            sra_request_quit(sra);
         } else if (note == (SRABYTE)(CMD_FADEOUT + sra->offset)) {
             sra->offset2 = (sra->offset2 == 12) ? -12 : sra->offset2 + 12;
         } else if (note == (SRABYTE)(CMD_START + sra->offset)) {
@@ -227,7 +231,10 @@ void sra_check_key_on(SraCore *sra) {
             sra->func = 0;
             return;
         } else {
-            sra_load_style(sra, note - sra->offset3 - sra->offset4);
+            /* A failed load has already reported its code through
+               on_error and rolled the previous style back, so the
+               rhythm keeps playing and there is nothing to do here. */
+            (void)sra_load_style(sra, note - sra->offset3 - sra->offset4);
         }
         sra->queue[(sra->que_t - 1 + MAXQUEUE) % MAXQUEUE] = 0x00;
         sra->func = 0;

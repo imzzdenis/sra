@@ -27,10 +27,18 @@ static void cb_tempo(SraCore *sra, void *userdata) {
     ui_notify_chord(sracore_chord_name(sra), (int)sracore_tempo(sra));
 }
 
+/* Recoverable: libsracore has already rolled the previous style back
+   and keeps playing, so only report the code.  A failure during
+   startup is caught by engine_start()'s return value instead. */
 static void cb_error(SraCore *sra, int code, void *userdata) {
     (void)sra; (void)userdata;
-    fprintf(stderr, "\nSRA error %d — aborting.\n", code);
-    exit(code);
+    ui_notify_error(code);
+}
+
+/* Function mode + Shift on the keyboard: orderly shutdown. */
+static void cb_quit(SraCore *sra, void *userdata) {
+    (void)sra; (void)userdata;
+    exit(0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -121,20 +129,25 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
     pthread_mutex_init(&eng->cs, NULL);
 }
 
-void engine_start(SraEngine *eng, int key_ch, int offset) {
+int engine_start(SraEngine *eng, int key_ch, int offset) {
     SraCallbacks cb;
+    int err;
+
     cb.on_chord  = cb_chord;
     cb.on_tempo  = cb_tempo;
     cb.on_error  = cb_error;
     cb.on_timer  = cb_timer;
+    cb.on_quit   = cb_quit;
     cb.userdata  = eng;
 
     sracore_set_callbacks(eng->sra, &cb);
     sracore_set_channel(eng->sra, key_ch, offset);
-    sracore_init(eng->sra);
+    if ((err = sracore_init(eng->sra)) != 0)
+        return err;   /* no threads started; caller reports and exits */
 
     pthread_create(&eng->engine_tid,   NULL, engine_thread_func, eng);
     pthread_create(&eng->midi_in_tid,  NULL, midi_in_thread_func, eng);
+    return 0;
 }
 
 void engine_destroy(SraEngine *eng) {

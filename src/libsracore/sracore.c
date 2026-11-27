@@ -24,6 +24,7 @@ SraCore *sracore_create(void) {
 void sracore_destroy(SraCore *sra) {
     if (!sra) return;
     free(sra->style_buf);
+    free(sra->backup);
     free(sra);
 }
 
@@ -36,10 +37,20 @@ void sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb) {
     sra->cb = *cb;
 }
 
-void sracore_init(SraCore *sra) {
+int sracore_init(SraCore *sra) {
     sra->style_buf = (SRABYTE *)malloc(STYLESIZE);
-    if (!sra->style_buf) sra_do_error(sra, 1);
-    if (!sra_load_style(sra, 0x00)) sra_do_error(sra, 1);
+    if (!sra->style_buf) {
+        sra_do_error(sra, 1);
+        return 1;
+    }
+
+    /* Rollback snapshot: optional.  Without it a failed style switch
+       cannot restore the previous style, but the engine still runs. */
+    sra->backup       = (SraStyleBackup *)calloc(1, sizeof(SraStyleBackup));
+    sra->backup_valid = 0;
+
+    if (!sra_load_style(sra, 0x00))
+        return sra->last_error ? sra->last_error : 1;
 
     sra->chordd  = 0;
     sra->bass    = 0;
@@ -54,17 +65,41 @@ void sracore_init(SraCore *sra) {
     /* seed the clock — on_timer must set now_usec before returning */
     if (sra->cb.on_timer) sra->cb.on_timer(sra, sra->cb.userdata);
     sra->clock = sra->now_usec;
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
-/* Internal error helper                                                */
+/* Error / shutdown helpers                                             */
 /* ------------------------------------------------------------------ */
 
+/* Record the code and tell the host about it, then return.  The engine
+   does not terminate the process: every caller is responsible for
+   leaving the engine in a usable state (sra_load_style() rolls the
+   previous style back, sracore_init() propagates the code outwards). */
 void sra_do_error(SraCore *sra, int code) {
+    sra->last_error = code;
     if (sra->cb.on_error)
         sra->cb.on_error(sra, code, sra->cb.userdata);
-    /* on_error should not return; if it does, abort */
-    exit(code);
+}
+
+/* Function mode + Shift: the player asked to shut down.  This is a
+   normal exit request, not an error, so it has its own channel. */
+void sra_request_quit(SraCore *sra) {
+    sra->quit_f = 1;
+    if (sra->cb.on_quit)
+        sra->cb.on_quit(sra, sra->cb.userdata);
+}
+
+int sracore_last_error(const SraCore *sra) {
+    return sra->last_error;
+}
+
+void sracore_clear_error(SraCore *sra) {
+    sra->last_error = 0;
+}
+
+int sracore_should_quit(const SraCore *sra) {
+    return sra->quit_f;
 }
 
 /* ------------------------------------------------------------------ */
@@ -146,7 +181,17 @@ int sracore_drain_output(SraCore *sra, SRABYTE buf[3]) {
     d2 = sra->queue[(sra->que_h + 1) % MAXQUEUE];
 
     switch (msg2) {
-    case 0x90: case 0xa0: case 0xb0: case 0xe0:
+    /* 0x80 (Note Off) is listed for completeness.  Nothing queues one
+       today - sracore_midi_in() rewrites an incoming Note Off as Note
+       On velocity 0, and the style path normalises the same way (see
+       sra_dump_sty()) - but it used to: before that normalisation a
+       format B style's real Note Offs reached the queue, fell through
+       to `default:` here and were drained as ONE byte, leaving their
+       two data bytes behind to be read as the next message's status.
+       A missing case in this table silently corrupts the whole output
+       stream, so it covers every three-byte channel message whether or
+       not anything currently produces it. */
+    case 0x80: case 0x90: case 0xa0: case 0xb0: case 0xe0:
         buf[0] = status; buf[1] = d1; buf[2] = d2;
         sra->que_h = (sra->que_h + 2) % MAXQUEUE;
         n = 3;
@@ -172,7 +217,7 @@ void sracore_set_now_usec(SraCore *sra, long usec) { sra->now_usec = usec; }
 long sracore_get_now_usec(const SraCore *sra)       { return sra->now_usec; }
 
 int sracore_is_ahead(const SraCore *sra) {
-    return sra->wait2 > 1000 && sra->wait2 < sra->wait;
+    return sra->wait2 < sra->wait;
 }
 
 /* ------------------------------------------------------------------ */

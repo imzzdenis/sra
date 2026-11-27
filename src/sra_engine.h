@@ -35,8 +35,11 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx);
 
 /* Install callbacks, call sracore_init(), launch the real-time thread.
    On Linux also launches the ALSA MIDI-IN reader thread.
-   key_ch: MIDI channel 0-15.  offset: semitone transposition. */
-void engine_start(SraEngine *eng, int key_ch, int offset);
+   key_ch: MIDI channel 0-15.  offset: semitone transposition.
+   Returns 0 on success, or the sracore_init() error code — the engine
+   no longer terminates the process on a bad style file, so the caller
+   must decide what to do (both front ends abort startup). */
+int engine_start(SraEngine *eng, int key_ch, int offset);
 
 /* Tear down the engine. */
 void engine_destroy(SraEngine *eng);

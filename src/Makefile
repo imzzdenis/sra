@@ -1,7 +1,9 @@
 # SRA/src/Makefile — cross-platform build for srawin.exe (Windows) / sra (Linux)
 #
 # Usage:
-#   make                  — build, static link (all platforms)
+#   make                  — build sra + stl2mid + sty2mid (static link)
+#   make sra              — build only the arranger executable
+#   make tools            — build only stl2mid / sty2mid
 #   make LINK=shared      — build, dynamic link against libsracore (Linux only)
 #   make BITS=32          — build 32-bit Windows executable (MinGW-w64)
 #   make run              — build and launch (from ../build/)
@@ -31,7 +33,7 @@ else
     CC = gcc
 endif
 
-CFLAGS  = -Wall -Wextra -O2 -std=gnu99 -I.
+CFLAGS  = -Wall -W -O2 -std=gnu99 -I.
 
 LIBDIR         = libsracore
 LIB            = $(LIBDIR)/libsracore.a
@@ -42,6 +44,7 @@ OUTDIR         = ../build
 ifeq ($(OS),Windows_NT)
     PLATFORM    = win
     TARGET      = $(OUTDIR)/srawin.exe
+    EXE         = .exe
     LDFLAGS     = -mwindows
     LIBS        = -L$(LIBDIR) -lsracore -lwinmm
     SRCS_PLAT   = midi_device_win.c \
@@ -52,6 +55,7 @@ ifeq ($(OS),Windows_NT)
 else
     PLATFORM    = linux
     TARGET      = $(OUTDIR)/sra
+    EXE         =
     LDFLAGS     =
     LIBS        = -L$(LIBDIR) -lsracore -lasound -lpthread
     SRCS_PLAT   = midi_device_linux.c \
@@ -77,23 +81,51 @@ SRCS_COMMON = midi_msg.c
 SRCS        = $(SRCS_COMMON) $(SRCS_PLAT)
 OBJS        = $(SRCS:.c=.o)
 
-# ────────────────────────────────────────────────────────────────────
-.PHONY: all libsracore run clean clean-lib
+# ── Command-line tools ───────────────────────────────────────────────
+# Standalone converters built from the same libsracore (smf/stl/sty).
+# They need no MIDI device, so they link neither winmm nor ALSA.
+TOOL_SRCS   = stl2mid.c sty2mid.c
+TOOL_OBJS   = $(TOOL_SRCS:.c=.o)
+TOOLS       = $(OUTDIR)/stl2mid$(EXE) $(OUTDIR)/sty2mid$(EXE)
+TOOL_LIBS   = -L$(LIBDIR) -lsracore
+ifeq ($(PLATFORM),win)
+    TOOL_LDFLAGS =                 # console apps: no -mwindows
+else
+    TOOL_LDFLAGS = $(LDFLAGS)      # picks up -Wl,-rpath,$ORIGIN when LINK=shared
+endif
 
-all: libsracore $(TARGET)
+# ────────────────────────────────────────────────────────────────────
+.PHONY: all sra tools libsracore run clean clean-lib
+
+all:   libsracore $(TARGET) $(TOOLS)
+
+sra:   libsracore $(TARGET)
+tools: libsracore $(TOOLS)
 
 # ── Sub-make for libsracore ──────────────────────────────────────────
 libsracore:
 	$(MAKE) -C $(LIBDIR) $(LIBMAKE_TARGET) CC="$(CC)"
 
 # ── Link ─────────────────────────────────────────────────────────────
-$(TARGET): $(OBJS) $(LIB) | $(OUTDIR)
+$(TARGET): $(OBJS) $(LIB) $(SHARED_COPY) | $(OUTDIR)
 	@echo "  LD  $@"
 	$(CC) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
+
+# ── Shared library copy (LINK=shared only; SHARED_COPY is empty else) ─
 ifdef SHARED_COPY
-	@echo "  CP  $(SHARED_COPY)"
-	cp $(LIB) $(SHARED_COPY)
+$(SHARED_COPY): $(LIB) | $(OUTDIR)
+	@echo "  CP  $@"
+	cp $(LIB) $@
 endif
+
+# ── Link (tools) ─────────────────────────────────────────────────────
+$(OUTDIR)/stl2mid$(EXE): stl2mid.o $(LIB) $(SHARED_COPY) | $(OUTDIR)
+	@echo "  LD  $@"
+	$(CC) $(TOOL_LDFLAGS) stl2mid.o $(TOOL_LIBS) -o $@
+
+$(OUTDIR)/sty2mid$(EXE): sty2mid.o $(LIB) $(SHARED_COPY) | $(OUTDIR)
+	@echo "  LD  $@"
+	$(CC) $(TOOL_LDFLAGS) sty2mid.o $(TOOL_LIBS) -o $@
 
 $(OUTDIR):
 	mkdir -p $@
@@ -103,9 +135,18 @@ $(OUTDIR):
 	@echo "  CC  $<"
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# ── Compile rules (tools) ────────────────────────────────────────────
+# stl2mid.c / sty2mid.c include "smf.h" / "stl.h" / "sty.h" unqualified.
+$(TOOL_OBJS): %.o: %.c
+	@echo "  CC  $<"
+	$(CC) $(CFLAGS) -I$(LIBDIR) -c $< -o $@
+
 # ── Per-file header dependencies (common) ────────────────────────────
 midi_msg.o: midi_msg.c midi_msg.h sra_engine.h \
             $(LIBDIR)/sracore.h
+
+stl2mid.o:  stl2mid.c $(LIBDIR)/smf.h $(LIBDIR)/stl.h
+sty2mid.o:  sty2mid.c $(LIBDIR)/smf.h $(LIBDIR)/sty.h
 
 # ── Per-file header dependencies (Windows) ───────────────────────────
 ifeq ($(PLATFORM),win)
@@ -142,9 +183,9 @@ run: all
 
 # ── Clean ────────────────────────────────────────────────────────────
 clean: clean-lib
-	rm -f $(OBJS) $(TARGET)
-ifdef SHARED_COPY
-	rm -f $(SHARED_COPY)
+	rm -f $(OBJS) $(TOOL_OBJS) $(TARGET) $(TOOLS)
+ifneq ($(PLATFORM),win)
+	rm -f $(OUTDIR)/libsracore.so   # also clears a stale LINK=shared copy
 endif
 
 clean-lib:

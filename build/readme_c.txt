@@ -1,0 +1,224 @@
+==========================================================================
+***Software-based Real-time Arranger Version 4.10***
+............................11-27-2026 by ZZ-Denis @ NazoMusic
+==========================================================================
+
+版權聲明:
+    本專案所有程式遵循AGPLv3（GNU Affero General Public License 第3版）。
+
+軟硬體需求:
+    (1) WINDOWS/Linux作業系統.
+    (2) MIDI IN/OUT 裝置.
+    (3) 49-Key 以上的MIDI Keyboard.
+
+SRA簡介:
+    (1)提供即時性智慧型伴奏功能(模擬一般現場伴奏琴).
+    (2)可切分(Split)鍵盤成左右鍵兩區域(Lower Channel + Upper Channel).
+    (3)【可直接讀取市售節奏檔】—— Roland 的 .STL 與 YAMAHA 的 .STY / .PRS,
+       不需任何轉檔步驟, 也不會產生中間檔案.
+       節奏檔也可以自行製作成 SMF(MIDI Format 0), 有兩種排版:
+           format A  原本的 styleN.mid 設計. 五個參數(Tempo/Beat/IL/ML/EL)
+                     藏在 Note On 的力度裡, 持續型音色固定是 Acc3/Acc4.
+           format B  自我描述的格式. 檔頭明確記載真正的 BPM、拍號的分母、
+                     以及 18 個區段各自的小節數; 每個聲部也自己宣告
+                     要不要被當成持續型音色.
+       (不能讀取SMF1格式)
+    (4)【可把 STL/STY 轉成「歌曲化的 MIDI 檔」】—— 這是本專案的特色.
+       stl2mid / sty2mid --sra 2 會把 .STL 或 .STY 攤平成一首連續的示範曲:
+       每一種和弦、每一個區段依序接在一起, 可以直接用任何播放器或 DAW 試聽.
+       而這個檔案本身就是可直接使用的 format B 節奏檔 —— 試聽與安裝是同一個步驟.
+    (5)完全以MIDI鍵盤控制, 不需依靠電腦鍵盤.
+   *(6)SRA目錄下的sra_init.hex檔案, 可存MIDI-Message, 以供初始化.
+
+SRA視窗參數:
+[W][X] MIDI Channel:     您鍵盤回授的Channel.
+[O] CTRL Offset:         指令鍵區(見後文)的位移, {-1,0,+1}
+                         如果你的Keyboard有76鍵, 可用+1.
+                         若只有49鍵, 則使用-1.
+
+SRA MIDI鍵盤指令區介紹:
+    **[C5是中央C]**
+
+    C8(Shift，如同電腦鍵盤shift的用途)
+    B7(Fill to Original)
+    A7(Fill to Variation)
+    Bb7(Start)
+    Ab7(Intro/Ending)
+        Shift+F#7(Fade Out)
+        Shift+C#7(Tempo+)
+        Shift+Eb7(Tempo-)
+        Shift+G7(Change Mode)
+        Shift+F7(S/W M.Bass)
+        Shift+E7(S/W Acc.)
+        Shift+D7(S/W Acc.Bass)
+        Shift+C7(S/W Drum)
+    Shift+B7(To Original)
+    Shift+A7(To Variation)
+    Shift+Bb7(Sync Start)
+   *Shift+Ab7(Function)
+   □特別的Shift+Ab7(Function)功能:
+        當節奏不起動時按下此兩複合鍵, 系統進入Function
+   特別功能, 此時每個單鍵都對應一個節奏檔的開啟(除
+   Shift, Tempo+, Tempo-, Intro/Ending, Fadeout, Start 以外).
+   EX: Shift+Ab7+C3    載入style36.mid節奏檔.
+   EX: Shift+Ab7+C#3    載入style37.mid節奏檔.
+                       .
+                       .
+                       .
+                       .
+   EX: Shift+Ab7+Intro/Ending  傳送Clock(Start/Stop)的開關/Reset
+   EX: Shift+Ab7+Start   上鍵盤的八度移位.
+   EX: Shift+Ab7+Fadeout 下鍵盤的八度移位.
+   EX: Shift+Ab7+Tempo+  Transpose+
+   EX: Shift+Ab7+Tempo-  Transpose-
+   EX: Shift+Ab7+Shift   離開系統.
+
+4.10版新增功能:
+    (1)引擎可直接讀取.STL與.STY/.PRS節奏檔. 把styleN.stl或styleN.sty放到
+       執行檔旁邊即可播放; 轉換過程完全在記憶體中進行, 不會產生中間檔案.
+    (2)隨附兩個轉換工具: stl2mid 與 sty2mid. 它們的 --sra 2 階段會輸出一個
+       「歌曲化」的MIDI檔, 可直接用任何播放器或DAW試聽 —— 而這個檔案本身
+       就是可直接使用的SRA format B節奏檔, 試聽與安裝是同一個步驟.
+    (3)format B 可逐Channel指定持續音: 哪些伴奏聲部要當成持續型音色
+       (如Strings)改由節奏檔自己決定, 不再固定是Acc3/Acc4.
+    (4)參數範圍放寬: 兩種格式皆可到每小節18拍、每段24小節.
+
+節奏檔的來源與載入順序:
+    SRA依編號尋找節奏檔, 取「第一個存在的檔案」:
+        1. styleN.mid               標準MIDI檔, format A或format B, 自動判斷.
+        2. styleN.stl               Roland的.STL節奏檔.
+        3. styleN.sty / styleN.prs  .STY / .PRS節奏檔.
+
+    副檔名大小寫皆可 (.MID .STL .STY .PRS).
+    節奏檔必須放入SRA程式所在目錄中. (例如C:\NazoMusic-SRA\)
+    檔名為style0至style127, 每個編號對應一個鍵, 以前述的Function模式載入.
+
+    .mid檔會先判斷是否為format B(特徵碼很強, 見後文), 不符合才判斷format A.
+
+轉換工具 —— stl2mid 與 sty2mid:
+    stl2mid [--sra [stage]] [--gcv] <input.STL>       <output.mid>
+    sty2mid [--sra [stage]] [--gcv] <input.sty|.prs>  <output.mid>
+
+    要用的是 --sra 2:
+        stl2mid --sra 2 "MyStyle.STL" style36.mid
+        sty2mid --sra 2 "MyStyle.prs" style37.mid
+
+    輸出是單一個MIDI Format 0檔案, 播放起來是一首連續的示範曲 —— 每種和弦、
+    每個區段依序接在一起 —— 所以可以先聽過再決定要不要用. 由於它同時帶有
+    SRA自己的檔頭, 這個檔案可以「直接」當成format B節奏檔使用: 把它命名為
+    styleN.mid 放到執行檔旁邊就好.
+
+    (--sra 1 輸出的是帶有區段標記的多軌中間檔, 適合在DAW裡檢視節奏結構.
+     兩個工具的副檔名都大小寫皆可.)
+
+    --gcv 會在轉換結果旁邊多寫一份純文字的 GCV 明細, .mid 檔照常產生.
+    明細的檔名是把輸出檔名的 .mid 換成 .gcv.txt:
+
+        stl2mid --sra 2 --gcv "MyStyle.STL" style36.mid
+            -> style36.mid + style36.gcv.txt
+
+    內容是六個伴奏聲部 Acc1~Acc6 在每一個區段的「GCV 來源值的完整原始內容」,
+    不是處理後的 on/off:
+        .STL  每一筆 ACV 記錄的完整 6 bytes 與 tick
+              (轉換器其實只問「這一軌有沒有 ACV 記錄」)
+        .STY  整個 CASM Ctab/Ctb2 的 mid range 欄位 - RTR, NTR, NTT,
+              High Key, Note Low/High Limit (轉換器其實只讀 RTR)
+
+    想知道某個聲部「為什麼」被當成持續型音色, 或想確認來源屬性是否帶有比
+    轉換器目前用到的更多資訊時, 用這個參數.
+
+SRA format A —— 原本的styleN.mid排版:
+    (1)以SMF0格式儲存, 可由style0.mid 至 style127.mid.
+    (2)參數設定(參考style0.mid):
+        節奏檔有五個參數 Tempo, Beat, IL, ML, EL.
+       Tempo: 節奏初始速度, 請填入真正速度的1/2值. (10<=Tempo<=125)
+       Beat:  即每小節有幾拍. EX: 4. (1<=Beat<=18)
+       IL:    前奏所占的小節數 (1<=IL<=24)
+      *ML:    一般節奏的小節數 (1<=ML<=24)
+       EL:    尾奏所占的小節數 (1<=EL<=24)
+       □請"依序"放入MIDI檔第一小節, 細節請使用DAW軟體或MIDI編輯器參考style0.mid檔的方式.
+       □format A沒有拍號的分母欄位, 一律視為 x/4.
+    (3)節奏由第二小節開始, 依序為:
+       合絃(C)前奏 -> 合絃(C)原型節奏*ML -> 合絃(C)原型至變化型過門
+           -> 合絃(C)變化型節奏*ML -> 合絃(C)變化型至原型過門
+           -> 合絃(C)尾奏 ->
+       合絃(Cm)前奏 -> 合絃(Cm)原型節奏*ML -> 合絃(Cm)原型至變化型過門
+           -> 合絃(Cm)變化型節奏*ML -> 合絃(Cm)變化型至原型過門
+           -> 合絃(Cm)尾奏 ->
+       合絃(C7)前奏 -> 合絃(C7)原型節奏*ML -> 合絃(C7)原型至變化型過門
+           -> 合絃(C7)變化型節奏*ML -> 合絃(C7)變化型至原型過門
+           -> 合絃(C7)尾奏
+    (4)每個節奏小節開始務必加上初始指令. EX: MIDI PATCH/BANK 設定.
+    (5)Acc3與Acc4是持續音聲部(如Strings): 它們的音符會跨越小節線延續,
+       並隨新和弦重新配音. format A固定如此, 格式本身無從記載其他指定.
+
+SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
+    format B是自我描述的: 在tick 0有一個Sequencer-Specific meta event,
+    記載真正的BPM速度(不是1/2值)、幾分音符為一拍(即拍號的分母, format A
+    無法表達)、每小節幾拍, 以及18個節奏區段各自的小節數. 不需要從音符力度
+    反推任何東西, 特徵碼也夠強, 判斷格式不會有歧義.
+
+    18個區段分成三組、每組六段. 引擎播放的是「第2組」
+    (IntroB、MainC、FillInC、MainD、FillInD、EndingB), 也就是轉換工具用來
+    放置節奏檔進階/變化素材的那一組.
+
+    持續音由節奏檔決定, 不是由Channel編號決定:
+        format B帶有逐Channel的GCV(General Chord Voicing)標記. GCV為On的
+        Channel會被當成持續音, Off則否. stl2mid的GCV來自來源.STL軌的ACV
+        資料, sty2mid則來自CASM的Retrigger Rule —— 所以編曲機跟隨的是節奏檔
+        作者真正的宣告, 而不是假設持續音一定放在Acc3/Acc4.
+        只有Acc1~Acc6這六個伴奏聲部會參與; Acc.Bass、Drum、SubDrum上的GCV
+        標記一律忽略, 因為它們有自己的配音規則.
+
+節奏檔可用的MIDI Channel(兩種格式相同):
+    節奏檔只能使用以下Channel.
+       Ch2:  Acc.Bass (自動Bass)
+       Ch5:  Acc1     (第一部)
+       Ch6:  Acc2     (第二部)
+       Ch7:  Acc3     (第三部, format A的持續音聲部)
+       Ch8:  Acc4     (第四部, format A的持續音聲部)
+       Ch9:  SubDrum  (第二鼓組)
+       Ch10: Drum     (鼓聲)
+       Ch12: Acc5     (第五部)
+       Ch13: Acc6     (第六部)
+
+問題與解答:
+
+    1. 軟硬體都安裝完畢之後, 如何選節奏型態?
+           基本上你安裝後只有一個節奏檔style0.mid, 當你執行SRA
+       後就自動載入了. 如何開始呢? 如果是61-Key, 按最高音的 "降B"(Bb7)
+       節奏就啟動了. 如果你要Sync START, "按住最高音(C8), 注意是按住喔~
+       然後再按Bb7. 放掉後. 只要你一按和絃就啟動了. 和絃是用多指方式
+       (三鍵感應), 可以辨認和弦轉位, 如C, C/G, C/D.... 除了和絃會顯示外,
+       速度也會顯示在螢幕上.
+           至於要變更節奏型態, 請先下載或自製節奏檔. 命名為style36.mid,
+       style37.mid .... 如果你要載入style36.mid, 請按住Shift(C8),再
+       按Ab7, 放掉之後, 系統就進入節奏選擇模式. 每個音對應一個節奏檔.
+       C3(61-key的最低音)編號是36, 所以按一下C3載入style36.mid,
+       若是按最低音的D3, 則載入style38.mid, 以此類推....
+    2. 選節奏型態之後, 如何選速度?
+           速度調整方法: 同樣按住最高音C(C8), 此鍵即為Shift, 配合其它
+       鍵產生功能. 再按C#7或Eb7, 每按一下會加減速度1.
+
+錯誤碼:
+    Error(1)      找不到節奏檔
+    Error(2)      節奏檔格式不合
+    Error(3)      節奏檔五個參數範圍不合
+    Error(4)      節奏檔包含無用的Channel控制
+    Error(5)      節奏檔每小節沒有初始化
+    Error(6)      節奏檔小節數不足
+    Error(7)      節奏檔資料過大
+    Error(888)    MIDI輸入設備錯誤
+    Error(999)    MIDI輸出設備錯誤
+	
+專案計畫與目標:
+*本人只會將重心放在libsracore功能的進化與彈性化，不焦點在UI、介面上(例如增加支援Qt、SDL、JACK....等).
+*若要優化、調整UI或介面，請fork本專案.
+*libsracore可能會因日後進化，不透明指標、callback、MIDI檔案格式....等皆有改變的可能.
+
+近期目標:
+    (1)增加電腦鍵盤控制與外接MIDI控制器功能.
+    (2)支援完整的4種 Intro / Main / FillIn / Ending 功能
+       (節奏檔讀取皆已就緒, 僅缺切換功能).
+
+*SRA可以搭配這些Soundfont使用：https://archive.org/details/SF_zzdenis

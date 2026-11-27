@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.06
+# Software-based Real-time Arranger — Version 4.10
 
-**06-26-2026 · ZZ-Denis @ NazoMusic**
+**11-27-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -23,10 +23,21 @@ All source code in this project is licensed under the **AGPLv3**
 
 1. Provides real-time intelligent auto-accompaniment (simulates a live arranger keyboard).
 2. Splits the keyboard into two zones: **Lower Channel** and **Upper Channel**.
-3. Style files use **SMF format (MIDI Format 0)** and can be user-created.
-   *(SMF Format 1 is not supported.)*
-4. Fully controlled via the MIDI keyboard; no computer keyboard required.
-5. \* The file `sra_init.hex` in the SRA directory can store MIDI messages for device initialization at startup.
+3. **Plays commercial style files directly** — **Roland `.STL`** and **Yamaha
+   `.STY` / `.PRS`** — no conversion step and no intermediate file. Style files
+   can also be user-created as **SMF (MIDI Format 0)**, in either of SRA's two
+   layouts: **format A** is the original `styleN.mid` design, whose five
+   parameters (tempo, beat, IL, ML, EL) ride on Note On velocities and whose
+   sustained-tone parts are fixed to Acc3/Acc4; **format B** is self-describing —
+   an explicit header carries the real BPM, the time signature's denominator and
+   all 18 section lengths, and each part declares for itself whether it is a
+   sustained tone. *(SMF Format 1 is not supported.)*
+4. **Turns a style into a song.** `stl2mid` / `sty2mid --sra 2` lay a `.STL` or
+   `.STY` out as a continuous demo — every chord type and every section, end to
+   end — so you can audition a style in any player or DAW. The very same file is
+   a ready-to-play format B style: auditioning and installing are one step.
+5. Fully controlled via the MIDI keyboard; no computer keyboard required.
+6. \* The file `sra_init.hex` in the SRA directory can store MIDI messages for device initialization at startup.
 
 ---
 
@@ -82,27 +93,108 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 
 ---
 
-## Creating Your Own Style Files
+## New in 4.10
 
-### File Format
+- **The engine loads `.STL` and `.STY` / `.PRS` style files directly.** Drop a
+  `styleN.stl` or `styleN.sty` next to the executable and it plays; the file is
+  converted **in memory** on load, with no intermediate file written.
+- **Two converter tools ship alongside SRA:** `stl2mid` and `sty2mid`. Their
+  `--sra 2` stage writes a *song-ified* MIDI file you can audition in any player
+  or DAW — and that very same file **is** a playable SRA **format B** style, so
+  auditioning and installing are the same step.
+- **Per-channel sustained-tone control in format B.** Which accompaniment parts
+  behave as sustained tones (e.g. Strings) now comes from the style itself
+  rather than being fixed to Acc3/Acc4. See *SRA Format B* below.
+- **Wider parameter ranges:** up to 18 beats per bar and up to 24 bars per
+  section, in both formats.
 
-- Save as **SMF Format 0**. Name files `style0.mid` through `style127.mid`.
-- Place style files in the **same directory** as the SRA executable (e.g. `C:\NazoMusic-SRA\`).
-- Each file is mapped to a key and loaded via Function mode.
+---
+
+## Style Sources and Load Order
+
+SRA looks up a style by number and takes the **first file that exists**:
+
+| Order | File | What it is |
+|-------|------|------------|
+| 1 | `styleN.mid` | A Standard MIDI File — format A or format B, detected automatically |
+| 2 | `styleN.stl` | A **Roland** `.STL` style file |
+| 3 | `styleN.sty` / `styleN.prs` | A `.STY` / `.PRS` style file |
+
+Extensions are matched in both lower and upper case (`.MID`, `.STL`, `.STY`, `.PRS`).
+Place style files in the **same directory** as the SRA executable
+(e.g. `C:\NazoMusic-SRA\`). Files are named `style0` through `style127`; each
+number is mapped to a key and loaded via Function mode.
+
+A `.mid` file is tested for **format B first** (a strong signature — see below),
+then for format A.
+
+---
+
+## Converter Tools: `stl2mid` and `sty2mid`
+
+```
+stl2mid [--sra [stage]] [--gcv] <input.STL>        <output.mid>
+sty2mid [--sra [stage]] [--gcv] <input.sty|.prs>   <output.mid>
+```
+
+`--sra 2` is the stage you want:
+
+```
+stl2mid --sra 2 "MyStyle.STL" style36.mid
+sty2mid --sra 2 "MyStyle.prs" style37.mid
+```
+
+The result is a single MIDI Format 0 file that plays back as a continuous
+demo — every chord type and every section laid out end to end — so you can
+listen to a style before committing to it. Because it also carries SRA's own
+header, **the same file is immediately usable as a format B style**: just name
+it `styleN.mid` and put it beside the executable.
+
+(`--sra 1` writes the multi-track intermediate with section markers, useful for
+inspecting a style in a DAW. Both tools accept upper- and lower-case extensions.)
+
+### `--gcv`: a GCV report beside the .mid
+
+`--gcv` writes a plain-text report next to the converted file — the `.mid` is
+still produced as usual. The report's name comes from the output name with
+`.mid` replaced by `.gcv.txt`:
+
+```
+stl2mid --sra 2 --gcv "MyStyle.STL" style36.mid     ->  style36.mid + style36.gcv.txt
+sty2mid --sra 2 --gcv "MyStyle.prs" style37.mid     ->  style37.mid + style37.gcv.txt
+```
+
+It lists, for each of the six accompaniment parts Acc1–Acc6 and each section of
+the style, the **complete raw source value** that GCV is derived from — not just
+the on/off answer the converter consumes:
+
+- `.STL`: every ACV record's full six bytes plus its tick (the converter only
+  asks whether the track has any ACV record at all)
+- `.STY`: the whole CASM Ctab/Ctb2 mid-range entry — RTR, NTR, NTT, High Key,
+  Note Low/High Limit (the converter only reads RTR)
+
+Useful when you want to know *why* a part is or isn't treated as a sustained
+tone, or to check whether a source attribute carries more information than the
+converter currently uses.
+
+---
+
+## SRA Format A — the original `styleN.mid` layout
 
 ### Parameters
 
-Each style file contains five parameters placed in order in the first bar:
+Each format A style file contains five parameters placed in order in the first bar:
 
 | Parameter | Range | Description |
 |-----------|-------|-------------|
 | `Tempo` | 10–125 | Initial tempo — enter **half** the actual BPM value |
-| `Beat` | 2, 3, 4, 6 | Beats per bar |
-| `IL` | 1–8 | Number of bars in the intro section |
-| `ML` \* | 1–8 | Number of bars in the main (normal) section |
-| `EL` | 1–8 | Number of bars in the ending section |
+| `Beat` | 1–18 | Beats per bar |
+| `IL` | 1–24 | Number of bars in the intro section |
+| `ML` \* | 1–24 | Number of bars in the main (normal) section |
+| `EL` | 1–24 | Number of bars in the ending section |
 
 > Refer to `style0.mid` using a DAW or MIDI editor for the exact format.
+> Format A has no time-signature denominator; it is always treated as x/4.
 
 ### Section Order (from bar 2 onwards)
 
@@ -116,17 +208,52 @@ Chord C7 : Intro → Original×ML → Original-to-Variation fill
 ```
 
 - Each style bar must begin with initialization commands (e.g. MIDI PATCH / BANK settings).
+- **Acc3 and Acc4 are the sustained-tone parts** (e.g. Strings): their notes are
+  carried across the bar line and re-voiced to the new chord. This is fixed in
+  format A — the layout has no way to say otherwise.
 
-### MIDI Channel Assignments
+---
+
+## SRA Format B — produced by `stl2mid` / `sty2mid --sra 2`
+
+Format B is self-describing: a Sequencer-Specific meta event at tick 0 carries
+the tempo in **real BPM** (not halved), the beat note value (the x/**y** of the
+time signature, which format A cannot express), the beats per bar, and the
+length of each of 18 style sections. Nothing has to be inferred from note
+velocities, and the signature is strong enough that detection is unambiguous.
+
+The 18 sections are three groups of six. The engine plays **group 2**
+(IntroB, MainC, FillInC, MainD, FillInD, EndingB), which is the group the
+converters fill with the style's Advanced/variation material.
+
+### Sustained tones follow the style, not the channel number
+
+Format B carries a per-channel **GCV** (General Chord Voicing) marker. A channel
+whose GCV is **on** is treated as sustained tones; a channel whose GCV is **off**
+is not. `stl2mid` derives this from the source `.STL` track's ACV data,
+`sty2mid` from the CASM Retrigger Rule — so the arranger follows what the style
+author actually declared instead of assuming the sustained parts sit on Acc3/Acc4.
+
+Only the six accompaniment parts Acc1–Acc6 take part; a GCV marker on
+Acc.Bass, Drum or SubDrum is ignored, since those have their own voicing rules.
+
+---
+
+## MIDI Channel Assignments
+
+These apply to both formats. A style file may use only these channels.
 
 | Channel | Name | Role |
 |---------|------|------|
 | Ch2 | Acc.Bass | Auto bass |
 | Ch5 | Acc1 | Accompaniment part 1 |
 | Ch6 | Acc2 | Accompaniment part 2 |
-| Ch7 | Acc3 | Accompaniment part 3 (sustained tones, e.g. Strings) |
-| Ch8 | Acc4 | Accompaniment part 4 (sustained tones, e.g. Strings) |
+| Ch7 | Acc3 | Accompaniment part 3 (sustained tones in format A) |
+| Ch8 | Acc4 | Accompaniment part 4 (sustained tones in format A) |
+| Ch9 | SubDrum | Secondary percussion |
 | Ch10 | Drum | Drum kit |
+| Ch12 | Acc5 | Accompaniment part 5 |
+| Ch13 | Acc6 | Accompaniment part 6 |
 
 ---
 
@@ -169,6 +296,13 @@ Hold Shift (`C8`) and press `C#7` to increase tempo, or `Eb7` to decrease it. Ea
 - Development focus will remain on evolving and extending **libsracore**'s core functionality and flexibility. UI and interface work (e.g. adding support for Qt, SDL, JACK, etc.) is out of scope for this project.
 - If you wish to improve or adapt the UI or interface, please **fork** this project.
 - As libsracore evolves, breaking changes to the opaque pointer API, callbacks, MIDI file format, and related interfaces may occur in future versions.
+
+**Near-term goals**
+
+1. Computer-keyboard control, and support for external MIDI controllers.
+2. Full support for all four Intro / Main / Fill In / Ending variations. Style
+   loading is already in place for all of them — only the switching controls are
+   missing.
 
 ---
 

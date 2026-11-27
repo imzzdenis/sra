@@ -16,7 +16,7 @@ static SraEngine   g_engine;
 
 static const char *const APP_CLASS = "MyWndClass";
 static const char *const APP_TITLE =
-    "Software-based Real-time Arranger Version 4.06 by ZZ-Denis @ NazoMusic";
+    "Software-based Real-time Arranger Version 4.10 by ZZ-Denis @ NazoMusic";
 
 /* ---- helpers ---- */
 
@@ -56,9 +56,12 @@ static long __stdcall WndProc(HWND hwnd, unsigned int wmsg,
                     MessageBox(0, msg, "SRA", MB_OK | MB_ICONERROR);
                     exit(err);
                 }
-                engine_start(&g_engine,
-                             g_app.melody_channel,
-                             12 * g_app.ctrl_offset);
+                /* A style-file failure is reported by cb_error; the
+                   return value tells us startup could not complete. */
+                err = engine_start(&g_engine,
+                                   g_app.melody_channel,
+                                   12 * g_app.ctrl_offset);
+                if (err) exit(err);
                 g_app.status = 3;
                 ui_refresh(&g_ui);
             }

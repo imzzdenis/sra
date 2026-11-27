@@ -38,7 +38,7 @@ static void paint_setup_rows(AppUI *ui, MidiDevice *dev, AppState *app,
     TextOut(hdc, 10, 30, "[E][C] MIDI OUT:", 16);
     paint_str(ui, hdc, 160, 30, dev->out_caps.szPname);
 
-    TextOut(hdc, 10, 50, "[W][X] Channel:", 15);
+    TextOut(hdc, 10, 50, "[W][X] Channel (1 or 4):", 24);
     paint_int(ui, hdc, 160, 50, app->melody_channel + 1);
 
     TextOut(hdc, 10, 70, "[O] Ctrl Offset:", 16);
@@ -75,8 +75,8 @@ int ui_on_keydown(AppUI *ui, MidiDevice *dev, unsigned int vkey,
     case 'C': midi_device_select_out(dev, -1); break;
     case 'E': midi_device_select_out(dev, +1); break;
 
-    case 'X': if (app->melody_channel > 0)  app->melody_channel--; break;
-    case 'W': if (app->melody_channel < 15) app->melody_channel++; break;
+    case 'X': app->melody_channel = ui_step_melody_channel(app->melody_channel, -1); break;
+    case 'W': app->melody_channel = ui_step_melody_channel(app->melody_channel, +1); break;
 
     case 'O':
         app->ctrl_offset++;

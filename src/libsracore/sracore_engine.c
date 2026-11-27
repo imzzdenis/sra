@@ -8,6 +8,7 @@
 
 void sra_count_note(SraCore *sra) {
     int     i, j;
+    int     note_msg;
     SRABYTE c, d, e;
     SRABYTE *buf  = sra->style_buf;
     int      kind = (int)sra->chord_k;
@@ -29,7 +30,13 @@ void sra_count_note(SraCore *sra) {
             c = sra->sty_session_note[kind][sess][stime-1][i][0];
             d = sra->sty_session_note[kind][sess][stime-1][i][1];
             e = sra->sty_session_note[kind][sess][stime-1][i][2];
-            if ((c & 0x0f) == ACC3 || (c & 0x0f) == ACC4) {
+            /* Every entry in this snapshot was put there by
+               sra_make_session_note(), which only records channels that
+               were sustained at the time - so for format A this is the
+               same ACC3/ACC4 test as before, and for format B it asks
+               the GCV state carried over from the measure the snapshot
+               was taken in. */
+            if (sra_is_sustained(sra, c)) {
                 e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
                 d += sra->chord_v[d % 12];
                 d += sra->chordd;
@@ -61,9 +68,31 @@ void sra_count_note(SraCore *sra) {
         if (sra->last_sty_msg <= (SRABYTE)0xbf ||
             sra->last_sty_msg >= (SRABYTE)0xe0) {
             e = buf[base + (++sra->sty_index)];
-            if ((sra->last_sty_msg & 0xf0) == 0x90) {
-                SRABYTE ch = sra->last_sty_msg & 0x0f;
-                if (ch == ACC3 || ch == ACC4) {
+            /* A real Note Off (0x8n) and a Note On with velocity 0
+               (0x9n) are the same musical event, but only the latter
+               used to reach the voicing block below - so a Note Off
+               was emitted with its note number UNTRANSPOSED while the
+               matching Note On had been transposed to the current
+               chord, leaving the sounding note stuck, and
+               sra_dec_voice() was never called so the voice table
+               filled with duplicates until sra_inc_voice() silently
+               dropped new notes.  SRA format A styles never hit this
+               (they encode every note off as 0x9n velocity 0), but
+               stl2mid / sty2mid write real 0x8n Note Offs, so every
+               format B style did.  Normalising to 0x9n velocity 0
+               here - in a LOCAL copy, never in sra->last_sty_msg,
+               which must keep the original status for running-status
+               decoding of the events that follow. */
+            if ((sra->last_sty_msg & 0xf0) == 0x80) {
+                c = (SRABYTE)(0x90 | (c & 0x0f));
+                e = 0;
+                note_msg = 1;
+            } else {
+                note_msg = ((sra->last_sty_msg & 0xf0) == 0x90);
+            }
+            if (note_msg) {
+                SRABYTE ch = (SRABYTE)(c & 0x0f);
+                if (sra_is_sustained(sra, ch)) {
                     e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
                     d += sra->chord_v[d % 12];
                     d += sra->chordd;
@@ -86,6 +115,8 @@ void sra_count_note(SraCore *sra) {
             } else if ((c & 0xb0) == 0xb0) {
                 if (d == 0)  sra->prog_t[c & 0x0f][0] = e;
                 else if (d == 32) sra->prog_t[c & 0x0f][1] = e;
+                else if (d == MIDI_CC_SRA_GCV)
+                    sra->gcv[c & 0x0f] = (SRABYTE)(e >= 64);
             }
         } else if ((c & 0xc0) == 0xc0) {
             sra->prog_t[c & 0x0f][2] = d;
@@ -123,6 +154,7 @@ void sra_count_note(SraCore *sra) {
 /* ------------------------------------------------------------------ */
 
 void sra_dump_sty(SraCore *sra) {
+    int     note_msg;
     SRABYTE c, d, e;
     SRABYTE *buf  = sra->style_buf;
     int      kind = (int)sra->chord_k;
@@ -148,9 +180,32 @@ void sra_dump_sty(SraCore *sra) {
         if (sra->last_sty_msg <= (SRABYTE)0xbf ||
             sra->last_sty_msg >= (SRABYTE)0xe0) {
             e = buf[base + (++sra->sty_index)];
-            if ((sra->last_sty_msg & 0xf0) == 0x90) {
-                SRABYTE ch = sra->last_sty_msg & 0x0f;
-                if (ch==ACC1||ch==ACC2||ch==ACC3||ch==ACC4) {
+            /* A real Note Off (0x8n) and a Note On with velocity 0
+               (0x9n) are the same musical event, but only the latter
+               used to reach the voicing block below - so a Note Off
+               was emitted with its note number UNTRANSPOSED while the
+               matching Note On had been transposed to the current
+               chord, leaving the sounding note stuck, and
+               sra_dec_voice() was never called so the voice table
+               filled with duplicates until sra_inc_voice() silently
+               dropped new notes.  SRA format A styles never hit this
+               (they encode every note off as 0x9n velocity 0), but
+               stl2mid / sty2mid write real 0x8n Note Offs, so every
+               format B style did.  Normalising to 0x9n velocity 0
+               here - in a LOCAL copy, never in sra->last_sty_msg,
+               which must keep the original status for running-status
+               decoding of the events that follow. */
+            if ((sra->last_sty_msg & 0xf0) == 0x80) {
+                c = (SRABYTE)(0x90 | (c & 0x0f));
+                e = 0;
+                note_msg = 1;
+            } else {
+                note_msg = ((sra->last_sty_msg & 0xf0) == 0x90);
+            }
+            if (note_msg) {
+                SRABYTE ch = (SRABYTE)(c & 0x0f);
+                if (ch==ACC1||ch==ACC2||ch==ACC3||
+                    ch==ACC4||ch==ACC5||ch==ACC6) {
                     e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
                     d += sra->chord_v[d % 12];
                     d += sra->chordd;
@@ -178,14 +233,50 @@ void sra_dump_sty(SraCore *sra) {
                 } else {
                     e = (SRABYTE)(e * sra->drum_vf);
                 }
-                if ((sra->last_sty_msg & 0x0f) != DRUM) {
-                    if (e) sra_inc_voice(sra, sra->last_sty_msg, d, e);
-                    else   sra_dec_voice(sra, sra->last_sty_msg, d);
+                /* Percussion is one-shot: no note-off tracking. */
+                if (ch != DRUM && ch != SUBDRUM) {
+                    if (e) sra_inc_voice(sra, c, d, e);
+                    else   sra_dec_voice(sra, c, d);
                 }
             }
             if ((c & 0xb0) == 0xb0) {
                 if      (d == 0)  sra->prog_t[c & 0x0f][0] = e;
                 else if (d == 32) sra->prog_t[c & 0x0f][1] = e;
+                else if (d == MIDI_CC_SRA_GCV) {
+                    /* The GCV marker is consumed here, not forwarded:
+                       it is an SRA-private attribute of the style, not
+                       something a sound module should ever see.  (It is
+                       harmless either way - 110 is undefined in
+                       GM/GS/XG - but forwarding it served no purpose.)
+                       Tracked for both formats; only format B actually
+                       consults it, and a format A style never contains
+                       one. */
+                    sra->gcv[c & 0x0f] = (SRABYTE)(e >= 64);
+                }
+                else if (d == 0x0b) {
+                    /* Fade Out drives Expression (CC 11) itself.  The
+                       converters refresh CC 11 at every bar head (see
+                       SRA1_REFRESH_EXPRESSION_PER_BAR), which would snap
+                       the volume back to full once per bar in the middle
+                       of a fade - so while a fade is running the style's
+                       own CC 11 is dropped rather than forwarded, and
+                       expr[] is left alone so the fade keeps scaling the
+                       levels it started from.  Outside a fade it is both
+                       forwarded and remembered, because that remembered
+                       level is what the NEXT fade scales down from.
+
+                       The test is `< 0`, not `<= 0`: fadeout_f settles
+                       at 0 once the fade has run to silence and stays
+                       there until Fade Out is pressed again to restore
+                       (see sra_check_com()'s CMD_FADEOUT).  Letting the
+                       style's per-bar CC 11 refresh through at 0 would
+                       bring the whole arrangement straight back up to
+                       full volume one bar after it finished fading. */
+                    if (sra->fadeout_f < 0) {
+                        sra->expr[c & 0x0f] = e;
+                        sra_append(sra, c); sra_append(sra, d); sra_append(sra, e);
+                    }
+                }
                 else { sra_append(sra, c); sra_append(sra, d); sra_append(sra, e); }
             } else {
                 sra_append(sra, c); sra_append(sra, d); sra_append(sra, e);
@@ -280,18 +371,29 @@ void sra_check_com(SraCore *sra) {
 /* Fadeout helpers (used only inside sra_step)                          */
 /* ------------------------------------------------------------------ */
 
-static void emit_volume_all(SraCore *sra, SRABYTE vol) {
-    static const SRABYTE CH[] = {LOWER, MBASS, ACC1, ACC2, ACC3, ACC4, ACCBASS, DRUM};
+/* `level` is the fade position, 0 (silent) to 127 (no attenuation) -
+   NOT the Expression value to send.  Each channel gets its own
+   sra->expr[] scaled by it, so a part playing at CC 11 = 80 fades
+   80 -> 0 rather than jumping to `level` first and only then fading.
+   Sending the raw level to every channel was why Fade Out used to get
+   LOUDER before it got quieter: the fade starts near 127, which is
+   above most parts' actual Expression. */
+static void emit_volume_all(SraCore *sra, int level) {
+    static const SRABYTE CH[] = {LOWER, MBASS, ACC1, ACC2, ACC3, ACC4,
+                                 ACC5, ACC6, ACCBASS, DRUM, SUBDRUM};
     int i;
     sra_append(sra, 0xb0 | (SRABYTE)sra->key_ch);
-    sra_append(sra, 0x0b); sra_append(sra, vol);
+    sra_append(sra, 0x0b);
+    sra_append(sra, sra_fade_expr(sra, (SRABYTE)sra->key_ch, level));
     if (!sra->voice_lock) {
-        sra_append(sra, 0xb0 | LOWER); sra_append(sra, 0x0b); sra_append(sra, vol);
+        sra_append(sra, 0xb0 | LOWER); sra_append(sra, 0x0b);
+        sra_append(sra, sra_fade_expr(sra, LOWER, level));
     }
-    for (i = 1; i < 8; i++) {
+    /* CH[0] is LOWER, already handled above under the voice_lock guard. */
+    for (i = 1; i < (int)(sizeof(CH) / sizeof(CH[0])); i++) {
         sra_append(sra, 0xb0 | CH[i]);
         sra_append(sra, 0x0b);
-        sra_append(sra, vol);
+        sra_append(sra, sra_fade_expr(sra, CH[i], level));
     }
 }
 
@@ -320,10 +422,10 @@ void sra_step(SraCore *sra) {
     /* Fadeout */
     if (sra->fadeout_f == 127) { sra->clock2 = 0; sra->fadeout_f--; }
     if (sra->fadeout_f > 0) {
-        sra->clock2 = (sra->clock2 + 1) % (sra->tempo / 4);
+        sra->clock2 = (sra->clock2 + 1) % sra->fade_step;
         if (sra->clock2 == 0) {
             sra->fadeout_f--;
-            emit_volume_all(sra, (SRABYTE)sra->fadeout_f);
+            emit_volume_all(sra, sra->fadeout_f);
         }
     } else if (sra->fadeout_f == -2) {
         emit_volume_all(sra, 127);
@@ -332,8 +434,11 @@ void sra_step(SraCore *sra) {
 
     if (!sra->start_f) goto check_sync;
 
-    /* MIDI clock pulse every 5 steps */
-    if (sra->clock3 == 0) sra_append(sra, 0xf8);
+    /* MIDI Clock: 24 pulses per quarter note (clock_div ticks apart).
+       It gets its own counter so that chord detection above keeps the
+       original every-5-ticks cadence unchanged. */
+    if (sra->clock5 == 0) sra_append(sra, 0xf8);
+    sra->clock5 = (sra->clock5 + 1) % sra->clock_div;
     sra->clock3 = (sra->clock3 + 1) % 5;
 
     if (sra->key_change) {

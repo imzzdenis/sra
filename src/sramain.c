@@ -80,9 +80,15 @@ int main(void) {
             tcsetattr(STDIN_FILENO, TCSANOW, &g_orig_termios);
             printf("\n\nRunning. Press Enter to quit.\n");
             fflush(stdout);
-            engine_start(&g_engine,
-                         g_app.melody_channel,
-                         12 * g_app.ctrl_offset);
+            /* A style-file failure is reported by cb_error; the return
+               value tells us startup could not complete. */
+            err = engine_start(&g_engine,
+                               g_app.melody_channel,
+                               12 * g_app.ctrl_offset);
+            if (err) {
+                fprintf(stderr, "\nSRA startup failed: Error(%d)\n", err);
+                return err;
+            }
             g_app.status = 3;
         }
     }

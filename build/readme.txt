@@ -1,0 +1,257 @@
+==========================================================================
+***Software-based Real-time Arranger Version 4.10***
+............................11-27-2026 by ZZ-Denis @ NazoMusic
+==========================================================================
+
+Copyright Notice:
+    All source code in this project is licensed under the AGPLv3
+    (GNU Affero General Public License, Version 3).
+
+System Requirements:
+    (1) Windows or Linux operating system.
+    (2) A MIDI IN/OUT device.
+    (3) A MIDI keyboard with 49 keys or more.
+
+Overview:
+    (1) Provides real-time intelligent auto-accompaniment
+        (simulates a live arranger keyboard).
+    (2) Splits the keyboard into two zones: Lower Channel and Upper Channel.
+    (3) PLAYS COMMERCIAL STYLE FILES DIRECTLY - Roland .STL and Yamaha
+        .STY / .PRS - with no conversion step and no intermediate file.
+        Style files can also be user-created as SMF (MIDI Format 0), in
+        either of SRA's two layouts:
+            format A  the original styleN.mid design. Its five parameters
+                      (Tempo, Beat, IL, ML, EL) ride on Note On velocities,
+                      and the sustained-tone parts are fixed to Acc3/Acc4.
+            format B  self-describing. An explicit header carries the real
+                      BPM, the time signature's denominator and all 18
+                      section lengths, and each part declares for itself
+                      whether it is a sustained tone.
+        (SMF Format 1 is not supported.)
+    (4) TURNS A STYLE INTO A SONG - a feature of its own. stl2mid /
+        sty2mid --sra 2 lay a .STL or .STY out as a continuous demo: every
+        chord type and every section, end to end, so you can audition a
+        style in any player or DAW. The very same file is a ready-to-play
+        format B style, so auditioning and installing are one step.
+    (5) Fully controlled via the MIDI keyboard; no computer keyboard required.
+   *(6) The file sra_init.hex in the SRA directory can store MIDI messages
+        for device initialization at startup.
+
+SRA Setup Parameters:
+[W][X] MIDI Channel:     The channel your keyboard transmits on.
+[O] CTRL Offset:         Shifts the command key zone (see below). Values: {-1, 0, +1}
+                         Use +1 for a 76-key keyboard.
+                         Use -1 for a 49-key keyboard.
+
+MIDI Keyboard Command Reference:
+    **[C5 = Middle C]**
+
+    C8  (Shift — same role as the Shift key on a computer keyboard)
+    B7  (Fill to Original)
+    A7  (Fill to Variation)
+    Bb7 (Start)
+    Ab7 (Intro / Ending)
+        Shift + F#7  (Fade Out)
+        Shift + C#7  (Tempo +)
+        Shift + Eb7  (Tempo -)
+        Shift + G7   (Change Mode)
+        Shift + F7   (Toggle M.Bass)
+        Shift + E7   (Toggle Acc.)
+        Shift + D7   (Toggle Acc.Bass)
+        Shift + C7   (Toggle Drum)
+    Shift + B7   (To Original)
+    Shift + A7   (To Variation)
+    Shift + Bb7  (Sync Start)
+   *Shift + Ab7  (Function)
+
+   □ The Shift+Ab7 (Function) mode:
+        Press Shift+Ab7 while the rhythm is stopped to enter Function mode.
+        In this mode, each key loads a different style file (except Shift,
+        Tempo+, Tempo-, Intro/Ending, Fade Out, and Start).
+
+        EX: Shift+Ab7 + C3             Load style36.mid
+        EX: Shift+Ab7 + C#3            Load style37.mid
+                                       .
+                                       .
+                                       .
+                                       .
+        EX: Shift+Ab7 + Intro/Ending   Toggle MIDI Clock (Start/Stop) output / Reset
+        EX: Shift+Ab7 + Start          Octave shift up (Upper keyboard)
+        EX: Shift+Ab7 + Fade Out       Octave shift down (Upper keyboard)
+        EX: Shift+Ab7 + Tempo+         Transpose +
+        EX: Shift+Ab7 + Tempo-         Transpose -
+        EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.10:
+    (1) The engine loads .STL and .STY / .PRS style files directly. Drop a
+        styleN.stl or styleN.sty next to the executable and it plays; the file
+        is converted in memory on load, with no intermediate file written.
+    (2) Two converter tools ship alongside SRA: stl2mid and sty2mid. Their
+        --sra 2 stage writes a "song-ified" MIDI file you can audition in any
+        player or DAW - and that very same file IS a playable SRA format B
+        style, so auditioning and installing are the same step.
+    (3) Per-channel sustained-tone control in format B: which accompaniment
+        parts behave as sustained tones (e.g. Strings) now comes from the style
+        itself rather than being fixed to Acc3/Acc4.
+    (4) Wider parameter ranges: up to 18 beats per bar and up to 24 bars per
+        section, in both formats.
+
+Style Sources and Load Order:
+    SRA looks up a style by number and takes the first file that exists:
+        1. styleN.mid               A Standard MIDI File - format A or format B,
+                                    detected automatically.
+        2. styleN.stl               A Roland .STL style file.
+        3. styleN.sty / styleN.prs  A .STY / .PRS style file.
+
+    Extensions are matched in both lower and upper case (.MID .STL .STY .PRS).
+    Place style files in the same directory as the SRA executable.
+    (e.g. C:\NazoMusic-SRA\)
+    Files are named style0 through style127; each number is mapped to a key and
+    loaded via the Function mode described above.
+
+    A .mid file is tested for format B first (a strong signature - see below),
+    then for format A.
+
+Converter Tools - stl2mid and sty2mid:
+    stl2mid [--sra [stage]] [--gcv] <input.STL>       <output.mid>
+    sty2mid [--sra [stage]] [--gcv] <input.sty|.prs>  <output.mid>
+
+    --sra 2 is the stage you want:
+        stl2mid --sra 2 "MyStyle.STL" style36.mid
+        sty2mid --sra 2 "MyStyle.prs" style37.mid
+
+    The result is a single MIDI Format 0 file that plays back as a continuous
+    demo - every chord type and every section laid out end to end - so you can
+    listen to a style before committing to it. Because it also carries SRA's own
+    header, the same file is immediately usable as a format B style: just name it
+    styleN.mid and put it beside the executable.
+
+    (--sra 1 writes the multi-track intermediate with section markers, useful for
+    inspecting a style in a DAW. Both tools accept upper- and lower-case
+    extensions.)
+
+    --gcv writes a plain-text GCV report next to the converted file; the .mid is
+    still produced as usual. The report's name is the output name with .mid
+    replaced by .gcv.txt:
+
+        stl2mid --sra 2 --gcv "MyStyle.STL" style36.mid
+            -> style36.mid + style36.gcv.txt
+
+    For each of the six accompaniment parts Acc1-Acc6 and each section of the
+    style it lists the COMPLETE raw source value GCV is derived from, not just
+    the on/off answer the converter consumes:
+        .STL  every ACV record's full six bytes plus its tick (the converter
+              only asks whether the track has any ACV record at all)
+        .STY  the whole CASM Ctab/Ctb2 mid-range entry - RTR, NTR, NTT, High
+              Key, Note Low/High Limit (the converter only reads RTR)
+
+SRA Format A - the original styleN.mid layout:
+    (1) Save in SMF Format 0. Files can be named style0.mid through style127.mid.
+    (2) Parameter setup (refer to style0.mid as a reference):
+        Each format A style file contains five parameters: Tempo, Beat, IL, ML, EL.
+        Tempo: Initial tempo. Enter half the actual BPM value. (10 <= Tempo <= 125)
+        Beat:  Beats per bar. EX: 4. (1 <= Beat <= 18)
+        IL:    Number of bars in the intro section. (1 <= IL <= 24)
+       *ML:    Number of bars in the main (normal) section. (1 <= ML <= 24)
+        EL:    Number of bars in the ending section. (1 <= EL <= 24)
+        [] Place the five parameters in order in the first bar of the MIDI file.
+           Refer to style0.mid using a DAW or MIDI editor for the exact format.
+           Format A has no time-signature denominator; it is always treated
+           as x/4.
+    (3) Starting from the second bar, sections must appear in the following order:
+        Chord C  Intro -> Chord C  Original*ML -> Chord C  Original-to-Variation fill
+            -> Chord C  Variation*ML -> Chord C  Variation-to-Original fill
+            -> Chord C  Ending ->
+        Chord Cm Intro -> Chord Cm Original*ML -> Chord Cm Original-to-Variation fill
+            -> Chord Cm Variation*ML -> Chord Cm Variation-to-Original fill
+            -> Chord Cm Ending ->
+        Chord C7 Intro -> Chord C7 Original*ML -> Chord C7 Original-to-Variation fill
+            -> Chord C7 Variation*ML -> Chord C7 Variation-to-Original fill
+            -> Chord C7 Ending
+    (4) Each style bar must begin with initialization commands
+        (e.g. MIDI PATCH / BANK settings).
+    (5) Acc3 and Acc4 are the sustained-tone parts (e.g. Strings): their notes
+        are carried across the bar line and re-voiced to the new chord. This is
+        fixed in format A - the layout has no way to say otherwise.
+
+SRA Format B - produced by stl2mid / sty2mid --sra 2:
+    Format B is self-describing: a Sequencer-Specific meta event at tick 0
+    carries the tempo in real BPM (not halved), the beat note value (the x/y of
+    the time signature, which format A cannot express), the beats per bar, and
+    the length of each of 18 style sections. Nothing has to be inferred from
+    note velocities, and the signature is strong enough that detection is
+    unambiguous.
+
+    The 18 sections are three groups of six. The engine plays group 2
+    (IntroB, MainC, FillInC, MainD, FillInD, EndingB), which is the group the
+    converters fill with the style's Advanced/variation material.
+
+    Sustained tones follow the style, not the channel number:
+        Format B carries a per-channel GCV (General Chord Voicing) marker. A
+        channel whose GCV is on is treated as sustained tones; one whose GCV is
+        off is not. stl2mid derives this from the source .STL track's ACV data,
+        sty2mid from the CASM Retrigger Rule - so the arranger follows what the
+        style author actually declared instead of assuming the sustained parts
+        sit on Acc3/Acc4.
+        Only the six accompaniment parts Acc1-Acc6 take part; a GCV marker on
+        Acc.Bass, Drum or SubDrum is ignored, since those have their own
+        voicing rules.
+
+MIDI Channel Assignments (both formats):
+    A style file may use only these channels.
+        Ch2:  Acc.Bass  (auto bass)
+        Ch5:  Acc1      (accompaniment part 1)
+        Ch6:  Acc2      (accompaniment part 2)
+        Ch7:  Acc3      (accompaniment part 3, sustained tones in format A)
+        Ch8:  Acc4      (accompaniment part 4, sustained tones in format A)
+        Ch9:  SubDrum   (secondary percussion)
+        Ch10: Drum      (drum kit)
+        Ch12: Acc5      (accompaniment part 5)
+        Ch13: Acc6      (accompaniment part 6)
+
+FAQ:
+
+    1. After installation, how do I select a style?
+           After installation you will have one style file: style0.mid, which
+       loads automatically when SRA starts. To begin on a 61-key keyboard,
+       press the highest Bb (Bb7) to start the rhythm. For Sync Start, hold
+       the highest C (C8) — keep it held — then press Bb7 and release.
+       The rhythm will start as soon as you play a chord. Chords are detected
+       using a three-key method and support chord inversions (C, C/G, C/D, etc.).
+       The current chord and tempo are shown on screen.
+           To change styles, download or create additional style files. Name
+       them style36.mid, style37.mid, etc. To load style36.mid, hold Shift (C8),
+       press Ab7, then release. The system enters style-selection mode where each
+       key maps to a style file. On a 61-key keyboard, C3 (the lowest key) maps
+       to number 36, so pressing C3 loads style36.mid. D3 loads style38.mid,
+       and so on.
+    2. After selecting a style, how do I adjust the tempo?
+           Hold Shift (C8) and press C#7 to increase tempo, or Eb7 to decrease
+       it. Each press changes the tempo by 1.
+
+Error Codes:
+    Error(1)      Style file not found
+    Error(2)      Style file format invalid
+    Error(3)      Style file parameters out of range
+    Error(4)      Style file contains an invalid MIDI channel
+    Error(5)      Style file bar is missing initialization data
+    Error(6)      Style file has insufficient bars
+    Error(7)      Style file data exceeds buffer size
+    Error(888)    MIDI input device error
+    Error(999)    MIDI output device error
+
+Project Plans and Goals:
+* Development focus will remain on evolving and extending libsracore's core
+  functionality and flexibility. UI and interface work (e.g. adding support
+  for Qt, SDL, JACK, etc.) is out of scope for this project.
+* If you wish to improve or adapt the UI or interface, please fork this project.
+* As libsracore evolves, breaking changes to the opaque pointer API, callbacks,
+  MIDI file format, and related interfaces may occur in future versions.
+
+Near-term goals:
+    (1) Computer-keyboard control, and support for external MIDI controllers.
+    (2) Full support for all four Intro / Main / Fill In / Ending variations.
+        Style loading is already in place for all of them - only the
+        switching controls are missing.
+
+* Compatible soundfonts for SRA: https://archive.org/details/SF_zzdenis
