@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.4"
+#define SRACORE_VERSION "1.5"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */

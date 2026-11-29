@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.10***
-............................11-27-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.11***
+............................11-29-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -72,6 +72,14 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.11版修正:
+    (1)段落切換會清空持續音. 在Intro/Main/FillIn/Ending之間切換時, 前一個
+       段落的持續音不會再繼續響在新段落底下.
+    (2)重複觸發同一個和弦不會再多出長音. 連續重按同一個和弦時, 可能會留下
+       一個屬於其他段落的音持續發聲.
+    (3)含有長休止的節奏檔可正確載入. 6144 tick以上的休止會寫成兩個位元組的
+       delta time, 其第一個位元組可能被誤判為控制器訊息, 導致載入失敗.
 
 4.10版新增功能:
     (1)引擎可直接讀取.STL與.STY/.PRS節奏檔. 把styleN.stl或styleN.sty放到

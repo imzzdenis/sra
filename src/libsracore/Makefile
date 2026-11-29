@@ -16,7 +16,7 @@
 # (supports BITS=32 → i686-w64-mingw32-gcc without changes here).
 
 CC     ?= gcc
-CFLAGS  = -Wall -W -O2 -std=gnu99
+CFLAGS  = -Wall -Wextra -O2 -std=gnu99
 AR      = ar
 ARFLAGS = rcs
 

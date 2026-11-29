@@ -53,16 +53,24 @@ void sra_set_clock(SraCore *sra) {
 /* ------------------------------------------------------------------ */
 
 void sra_inc_voice(SraCore *sra, SRABYTE cmd, SRABYTE note, SRABYTE vel) {
-    int i;
+    int i, free_slot = -1;
+
+    /* A channel cannot sound two copies of one note, so a repeated
+       trigger re-strikes the entry already held instead of taking a
+       second slot.  Duplicate slots would survive the matching
+       note-off, which clears only one of them. */
     for (i = 0; i < MAXVOICE; i++) {
-        if (sra->voice[i][0] == 0x00) {
-            sra->voice[i][0] = cmd;
-            sra->voice[i][1] = note;
+        if (sra->voice[i][0] == cmd && sra->voice[i][1] == note) {
             sra->voice[i][2] = vel;
-            sra->voice_count++;
             return;
         }
+        if (free_slot < 0 && sra->voice[i][0] == 0x00) free_slot = i;
     }
+    if (free_slot < 0) return;          /* table full - note dropped */
+    sra->voice[free_slot][0] = cmd;
+    sra->voice[free_slot][1] = note;
+    sra->voice[free_slot][2] = vel;
+    sra->voice_count++;
 }
 
 void sra_dec_voice(SraCore *sra, SRABYTE cmd, SRABYTE note) {
@@ -318,11 +326,17 @@ void sra_save_session_note(SraCore *sra, int k, int s, int st) {
 /* ------------------------------------------------------------------ */
 
 void sra_move_com(SraCore *sra, long a, long b) {
-    long i, j, start, end, n;
+    long i, j, start, end, n, last;
     SRABYTE data[MAXQUEUE];
     SRABYTE *buf = sra->style_buf;
 
-    for (i = a + 2; i <= b; i++) {
+    /* b indexes the last byte of the delta time that closes this slice.
+       A delta above 127 occupies two bytes and the first one has bit 7
+       set, so neither b nor b-1 can begin an event: reading them as a
+       status byte would send the scan past the end of the buffer. */
+    last = b - 2;
+
+    for (i = a + 2; i <= last; i++) {
         SRABYTE type = buf[i] & 0xf0;
         if (type == 0xb0 || type == 0xc0) {
             n = (type == 0xb0) ? 3 : 2;
@@ -330,9 +344,10 @@ void sra_move_com(SraCore *sra, long a, long b) {
             i++;
             while (1) {
                 i += n;
-                if (buf[i - 1] != 0x00 || buf[i] >= 0x80) break;
+                if (i > b || buf[i - 1] != 0x00 || buf[i] >= 0x80) break;
             }
             end = i = i - 2;
+            if (end - start >= (long)sizeof data) break;
             for (j = start; j <= end; j++) data[j - start] = buf[j];
             for (j = start - 2; j >= a + 1; j--)
                 buf[j + (end - start + 2)] = buf[j];
@@ -931,6 +946,8 @@ int sra_load_style(SraCore *sra, int style_num) {
         if (sra->a_time > sra->t_time) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 5); return 0; }
 
         if (sra->a_time == sra->t_time) {
+            int prev_kind = kind, prev_session = session;
+
             sra_save_session_note(sra, kind, session, session_time);
             sra->a_time = 0;
 
@@ -949,6 +966,18 @@ int sra_load_style(SraCore *sra, int style_num) {
                     kind++; session_time = 0; session = 0;
                 }
             }
+            /* Each (chord kind, session) segment is an independent unit,
+               so a note the style leaves open at the end of one must not
+               stay in the voice table while the next is scanned, or
+               every one of that segment's snapshots would record it.
+               Notes held across a bar line inside one segment do carry
+               over, which is what the snapshot is for. */
+            if (kind != prev_kind || session != prev_session) {
+                int v;
+                for (v = 0; v < MAXVOICE; v++) sra->voice[v][0] = 0x00;
+                sra->voice_count = 0;
+            }
+
             sra->sty_ptr[kind][session][session_time] = index_n + 1;
         }
     }

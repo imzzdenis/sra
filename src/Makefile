@@ -33,7 +33,7 @@ else
     CC = gcc
 endif
 
-CFLAGS  = -Wall -W -O2 -std=gnu99 -I.
+CFLAGS  = -Wall -Wextra -O2 -std=gnu99 -I.
 
 LIBDIR         = libsracore
 LIB            = $(LIBDIR)/libsracore.a

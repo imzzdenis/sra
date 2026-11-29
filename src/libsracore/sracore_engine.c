@@ -475,6 +475,8 @@ void sra_step(SraCore *sra) {
     sra->a_time++;
 
     if (sra->a_time == sra->t_time) {
+        SRABYTE prev_session = sra->session;
+
         if (sra->session == 0 && sra->session_time == (sra->il - 1)) {
             sra->session = 2 * sra->var_f + 1;
             sra->session_time = 0;
@@ -491,6 +493,12 @@ void sra_step(SraCore *sra) {
         } else {
             sra->session_time++;
         }
+
+        /* A segment head must not inherit the previous segment's
+           sustained notes.  ief2 clears them at the start of the new
+           segment's first bar, before any of its own events play. */
+        if (sra->session != prev_session) sra->ief2 = 1;
+
         sra->sty_index = -1;
         sra->a_time = sra->b_time = 0;
     }

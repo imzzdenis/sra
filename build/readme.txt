@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.10***
-............................11-27-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.11***
+............................11-29-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -81,6 +81,18 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+Fixed in Version 4.11:
+    (1) Section changes clear sustained notes. Moving between Intro, Main,
+        Fill-In and Ending no longer leaves the previous section's sustained
+        parts ringing underneath the new one.
+    (2) No stray long note when a chord is re-triggered. Re-pressing the same
+        chord repeatedly could leave a note sounding that belonged to a
+        different section of the style.
+    (3) Styles containing a long rest load correctly. A rest of 6144 ticks or
+        more is written as a two-byte delta time whose first byte could be
+        mistaken for a controller message, which made the loader fail on those
+        styles.
 
 New in Version 4.10:
     (1) The engine loads .STL and .STY / .PRS style files directly. Drop a
