@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.6"
+#define SRACORE_VERSION "1.7"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -29,6 +29,12 @@
    currently sounding.  Set to 0 to disable filtering. */
 #ifndef SRA_DEDUP_NOTEOFF
 #define SRA_DEDUP_NOTEOFF 1
+#endif
+
+/* Chord-quantize grid precision divisor (e.g. 1, 2, 4).
+   Higher values produce coarser beat subdivisions. */
+#ifndef SRA_CHORD_GRID_DIVISOR
+#define SRA_CHORD_GRID_DIVISOR 2
 #endif
 #define MAXVOICE   64
 /* Holds up to 18 sections x 3 chords simultaneously when a format B
@@ -237,6 +243,7 @@ struct SraCore {
     int     key_on_count;
     int     key_off_count;
     int     key_change;
+    int     last_chord_grid; /* last bar-grid index where key_change ran (-1 = none) */
 
     /* MIDI output ring buffer (also used for chord read-back, see sracore.c) */
     SRABYTE queue[MAXQUEUE];
@@ -273,6 +280,7 @@ struct SraCore {
     long clock2;        /* fadeout sub-counter          (Clock2) */
     long fade_step;     /* ticks per fadeout step, from sra_set_clock */
     long clock_div;     /* ticks per MIDI Clock pulse, from sra_set_clock */
+    long chord_grids;   /* chord-quantize grids per bar, from sra_set_clock */
     long clock5;        /* MIDI Clock sub-counter (own counter so chord
                            detection keeps its original 5-tick cadence) */
     long clock3;        /* MIDI clock sub-counter       (Clock3) */

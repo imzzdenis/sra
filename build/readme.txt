@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.12***
+***Software-based Real-time Arranger Version 4.13***
 ............................12-03-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -81,6 +81,15 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.13:
+    (1) Resolution-scaled chord detection. Chord scanning now scales with the
+        style's tick resolution (5 ticks at 120 PPQN / 20 ticks at 480 PPQN)
+        instead of a fixed 5-tick interval.
+    (2) Beat-grid quantized accompaniment chord changes. Chord display updates
+        immediately, while accompaniment re-voicing aligns to beat subdivision
+        grids (SRA_CHORD_GRID_DIVISOR, default 2) to absorb staggered finger
+        timing. Sync Start remains immediate while stopped.
 
 New in Version 4.12:
     (1) Full 18-section format B loading & fallback. All 18 sections are

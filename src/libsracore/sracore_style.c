@@ -44,6 +44,27 @@ void sra_set_clock(SraCore *sra) {
        used to be hard-coded to. */
     sra->clock_div = tpq / MIDI_CLOCK_PPQN;
     if (sra->clock_div < 1) sra->clock_div = 1;
+
+    /* Precompute total chord-quantize grids per bar once on style load. */
+    {
+        int div = (SRA_CHORD_GRID_DIVISOR > 0) ? SRA_CHORD_GRID_DIVISOR : 1;
+        int base, t, grids_per_beat;
+        switch (sra->note_value) {
+        case 2:  base = 24; break;
+        case 4:  base = 12; break;
+        case 8:  base = 6;  break;
+        case 16: base = 2;  break;
+        default: base = 12; break;
+        }
+        t = base / div;
+        if (t < 2)      grids_per_beat = 1;
+        else if (t < 4) grids_per_beat = 2;
+        else            grids_per_beat = t;
+
+        sra->chord_grids = (sra->beat > 0)
+            ? ((long)sra->beat * (long)grids_per_beat) : 48L;
+    }
+
     if (sra->wait2 >= sra->wait) sra->wait2 = sra->wait - 1;
     if (sra->cb.on_tempo) sra->cb.on_tempo(sra, sra->cb.userdata);
 }
@@ -1203,6 +1224,7 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
         sra_all_note_off(sra);
         sra->sty_index = -1;
         sra->a_time = sra->b_time = 0;
+        sra->last_chord_grid = -1;
         sra->session = 1;
         sra->session_time = 0;
     }

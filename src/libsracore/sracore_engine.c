@@ -455,6 +455,7 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
             sra->a_time = sra->b_time = 0;
             sra->session_time = 0;
             sra->clock3 = 0;
+            sra->last_chord_grid = -1;
             if (!sra->ief) sra->session = 1 + (2 * sra->var_f);
             else           { sra->session = 0; sra_lower_off(sra); }
             if (sra->clock_f) sra_append(sra, 0xfa);
@@ -736,16 +737,31 @@ void sra_step(SraCore *sra) {
     if (!sra->start_f) goto check_sync;
 
     /* MIDI Clock: 24 pulses per quarter note (clock_div ticks apart).
-       It gets its own counter so that chord detection above keeps the
-       original every-5-ticks cadence unchanged. */
-    if (sra->clock5 == 0) sra_append(sra, 0xf8);
-    sra->clock5 = (sra->clock5 + 1) % sra->clock_div;
-    sra->clock3 = (sra->clock3 + 1) % 5;
+       Chord detection shares the same resolution-scaled cadence
+       (5 ticks at 120 PPQN / 480 bar ticks, 20 ticks at 480 PPQN / 1920). */
+    {
+        long cdiv = (sra->clock_div > 0) ? sra->clock_div : 5L;
+        if (sra->clock5 == 0) sra_append(sra, 0xf8);
+        sra->clock5 = (sra->clock5 + 1) % cdiv;
+        sra->clock3 = (sra->clock3 + 1) % cdiv;
+    }
 
-    if (sra->key_change) {
-        sra_all_note_off(sra);
-        sra_count_note(sra);
-        sra->key_change = 0;
+    /* Method B: chord recognition (sra_make_chord) updates UI/chord state
+       at clock3 == 0, while accompaniment re-voicing (key_change) waits
+       for the next precomputed bar-subdivision grid line (chord_grids). */
+    {
+        long total_grids = (sra->chord_grids > 0) ? sra->chord_grids : 48L;
+        long t           = (sra->t_time > 0) ? sra->t_time : 1L;
+        int  cur_grid    = (int)((sra->a_time * total_grids) / t);
+
+        if (cur_grid != sra->last_chord_grid) {
+            sra->last_chord_grid = cur_grid;
+            if (sra->key_change) {
+                sra_all_note_off(sra);
+                sra_count_note(sra);
+                sra->key_change = 0;
+            }
+        }
     }
     if (!sra->start_f) return;
 
@@ -813,6 +829,7 @@ void sra_step(SraCore *sra) {
 
         sra->sty_index = -1;
         sra->a_time = sra->b_time = 0;
+        sra->last_chord_grid = -1;
     }
 
 check_sync:

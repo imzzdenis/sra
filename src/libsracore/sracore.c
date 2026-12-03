@@ -10,9 +10,10 @@ SraCore *sracore_create(void) {
     SraCore *sra = (SraCore *)calloc(1, sizeof(SraCore));
     if (!sra) return NULL;
     /* match original default initialisers */
-    sra->key_off_count = -1;
-    sra->bass_lock     = -1;
-    sra->fadeout_f     = -1;
+    sra->key_off_count   = -1;
+    sra->bass_lock       = -1;
+    sra->fadeout_f       = -1;
+    sra->last_chord_grid = -1;
     sra->mbass_vf      = 1;
     sra->acc_vf        = 1;
     sra->acc_bass_vf   = 1;

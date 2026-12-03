@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.12***
+***Software-based Real-time Arranger Version 4.13***
 ............................12-03-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -72,6 +72,13 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.13版新增功能:
+    (1)依解析度縮放的和弦掃描週期: 改用 clock_div 依節奏檔解析度等比縮放
+       (如 120 PPQN 為 5 ticks, 480 PPQN 為 20 ticks), 不再固定為 5 ticks.
+    (2)拍內格線延緩切換伴奏和弦: 辨識與和弦顯示維持即時, 實際伴奏換音
+       對齊拍內細分格線觸發(支援 SRA_CHORD_GRID_DIVISOR 除數, 預設為 2),
+       可吸收手按和弦的時間差並對齊拍點; 停止狀態下 Sync Start 維持立即觸發.
 
 4.12版新增功能:
     (1)完整載入 format B 18 區段與自動填充: 載入全部 18 區段; 若第 7~12

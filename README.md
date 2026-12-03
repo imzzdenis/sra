@@ -1,4 +1,4 @@
-# Software-based Real-time Arranger — Version 4.12
+# Software-based Real-time Arranger — Version 4.13
 
 **12-03-2026 · ZZ-Denis @ NazoMusic**
 
@@ -90,6 +90,19 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.13
+
+- **Resolution-scaled chord detection.** Chord scanning now scales with the
+  style's tick resolution (`clock_div`, e.g. 5 ticks at 120 PPQN / 20 ticks at
+  480 PPQN) rather than a fixed 5-tick interval.
+- **Beat-grid quantized accompaniment chord changes.** Chord name updates
+  immediately on detection, while accompaniment re-voicing aligns to
+  note-value-based beat subdivisions (`SRA_CHORD_GRID_DIVISOR`, default `2`),
+  preventing stray triggers from staggered chord fingers. Sync Start remains
+  immediate when stopped.
 
 ---
 
