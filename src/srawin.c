@@ -16,7 +16,7 @@ static SraEngine   g_engine;
 
 static const char *const APP_CLASS = "MyWndClass";
 static const char *const APP_TITLE =
-    "Software-based Real-time Arranger Version 4.11 by ZZ-Denis @ NazoMusic";
+    "Software-based Real-time Arranger Version 4.12 by ZZ-Denis @ NazoMusic";
 
 /* ---- helpers ---- */
 

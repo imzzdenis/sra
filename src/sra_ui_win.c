@@ -51,13 +51,23 @@ void ui_paint(AppUI *ui, MidiDevice *dev, AppState *app,
         paint_setup_rows(ui, dev, app, hdc);
         TextOut(hdc, 10, 90, "[S] START", 9);
     } else if (app->status >= 2) {
+        char ts_buf[16];
         paint_setup_rows(ui, dev, app, hdc);
 
-        TextOut(hdc, 10, 90, "Tempo:", 6);
-        paint_int(ui, hdc, 160, 90, (int)sracore_tempo(sra));
+        TextOut(hdc, 10, 90, "Chord:", 6);
+        paint_str(ui, hdc, 160, 90, sracore_chord_name(sra));
 
-        TextOut(hdc, 10, 110, "Chord:", 6);
-        paint_str(ui, hdc, 160, 110, sracore_chord_name(sra));
+        sprintf(ts_buf, "%d/%d",
+                (int)sracore_beats_per_bar(sra),
+                (int)sracore_note_value(sra));
+        TextOut(hdc, 10, 110, "Time Sig:", 9);
+        paint_str(ui, hdc, 160, 110, ts_buf);
+
+        TextOut(hdc, 10, 130, "Tempo:", 6);
+        paint_int(ui, hdc, 160, 130, (int)sracore_tempo(sra));
+
+        TextOut(hdc, 10, 150, "Beat:", 5);
+        paint_str(ui, hdc, 160, 150, sracore_beat_str(sra));
     }
 }
 

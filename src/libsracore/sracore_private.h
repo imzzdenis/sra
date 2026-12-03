@@ -9,30 +9,47 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.5"
+#define SRACORE_VERSION "1.6"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
 /* ------------------------------------------------------------------ */
 #define MAXQUEUE   768
-#define MAXVOICE   64
-#define STYLESIZE  176000
 
-/* Chord kinds (Major/minor/7th), sessions per kind (Intro, Original,
-   Fill->Variation, Variation, Fill->Original, Ending), and the largest
-   number of bars any one session may hold - the IL/ML/EL limit.  Raised
-   from 8 to 16 and then to 24 on 2026-11-27; every style array below is
-   dimensioned by MAXBARS, so the range checks in sracore_style.c are
-   the only other places that need to agree with it.
+/* Avoid emitting duplicate MIDI Program Change (0xCn), Pitch Bend
+   (0xEn), and Control Change (0xBn) messages from the output queue
+   when the value on that channel / controller has not changed since the
+   last transmission.  Set to 0 to disable filtering. */
+#ifndef SRA_DEDUP_PC_PB_CC
+#define SRA_DEDUP_PC_PB_CC 1
+#endif
+
+/* Avoid emitting duplicate MIDI Note Off (0x8n, or 0x9n with velocity 0)
+   messages from the output queue when that (channel, note) is not
+   currently sounding.  Set to 0 to disable filtering. */
+#ifndef SRA_DEDUP_NOTEOFF
+#define SRA_DEDUP_NOTEOFF 1
+#endif
+#define MAXVOICE   64
+/* Holds up to 18 sections x 3 chords simultaneously when a format B
+   style is loaded (3x the previous 6-section single-group buffer). */
+#define STYLESIZE  528000
+
+/* Chord kinds (Major/minor/7th), physical sections (up to 18 for
+   format B, 6 for format A), and the largest number of bars any one
+   section may hold - the IL/ML/EL limit.  Raised from 8 to 16 and then
+   to 24 on 2026-11-27; every style array below is dimensioned by
+   MAXBARS, so the range checks in sracore_style.c are the only other
+   places that need to agree with it.
 
    MAXBEATS is the largest beats-per-bar value accepted.  Format A's own
    file format only ever used {2,3,4,6}, but that is a convention of
    that format, not an engine limit - `beat` is used only to subdivide a
    bar (see sracore_engine.c's fadeout window and sra_set_clock()), and
-   both work for any value.  Raised to 18 so odd meters (9/8, 7/8, 5/8,
-   7/16, 18/4 ...) can load. */
+   both work for any value.  Raised to 18 so odd meters that really
+   occur in the corpus (9/8, 7/8, 5/8, 7/16, 18/4 ...) can load. */
 #define MAXKIND    3
-#define MAXSESSION 6
+#define MAXSESSION 18
 #define MAXBARS    24
 #define MAXBEATS   18
 
@@ -134,8 +151,9 @@ typedef enum {
 
    SRA format B: the output of `stl2mid --sra 2` / `sty2mid --sra 2`.
    It carries an explicit Sequencer-Specific meta event at tick 0,
-   payload ASCII "SRA" + 21 big-endian 16-bit values.  Its signature is
-   far stronger than format A's two-byte marker, so it is tested first. */
+   payload ASCII "SRA" + 21 big-endian 16-bit values.  Its signature
+   is far stronger than format A's two-byte marker, so it is tested
+   first.                                                              */
 typedef enum {
     SRA_FMT_UNKNOWN = 0,
     SRA_FMT_A,
@@ -146,22 +164,19 @@ typedef enum {
 #define SRA_B_VALUE_COUNT  (3 + SRA_B_SLOT_COUNT)   /* 21 */
 #define SRA_B_PAYLOAD_LEN  (3 + 2 * SRA_B_VALUE_COUNT)  /* "SRA" + 42 = 45 */
 
-/* The 18 slots come in three groups of six, and a group is exactly the
-   engine's own six sessions (Intro, Original, Fill->Variation,
-   Variation, Fill->Original, Ending):
+/* The 18 slots follow the "SRA 節奏格式" skeleton:
 
-     group 1  slots  1-6   IntroA MainA FillInA MainB FillInB EndingA
-     group 2  slots  7-12  IntroB MainC FillInC MainD FillInD EndingB
-     group 3  slots 13-18  IntroC EndingC IntroD EndingD FillInE Break
+     slots  0- 5  IntroA  MainA   FillInA MainB   FillInB EndingA (group 1)
+     slots  6-11  IntroB  MainC   FillInC MainD   FillInD EndingB (group 2)
+     slots 12-17  IntroC  EndingC IntroD  EndingD FillInE Break   (group 3-6)
 
-   In the converted file the segments appear as group 1 x 3 chords
-   (18 segments), then group 2 x 3 chords, after one leading blank bar.
-   Group 3 is not the same shape (no Main/Fill pairs) and has no place
-   in the engine's model.
+   In format B all 18 slots are loaded into sty_ptr[][0..17][] in their
+   group-by-group file order (each group x 3 chords).  Format A only
+   uses slots 0-5.
 
-   SRA_B_GROUP selects which group the engine loads.  Group 2 is reached
-   by parsing group 1 first and throwing it away, so both groups have to
-   be well-formed. */
+   SRA_B_GROUP selects which 6-slot group is mapped into the engine's
+   active 0-5 logical sessions (session_map[0..5]) by default after
+   loading a format B style. */
 #define SRA_B_GROUP       2
 #define SRA_B_GROUP_BASE  ((SRA_B_GROUP - 1) * 6)
 
@@ -198,6 +213,8 @@ typedef struct {
     SRABYTE last_sty_msg;
     long    t_time, a_time, b_time;
     char    style_name[16];
+    SRABYTE session_bars[MAXSESSION];
+    SRABYTE session_map[6];
     long    sty_ptr[MAXKIND][MAXSESSION][MAXBARS];
     SRABYTE sty_session_init[MAXKIND][MAXSESSION][MAXBARS][16][3];
     SRABYTE sty_session_note[MAXKIND][MAXSESSION][MAXBARS][MAXVOICE / 2][3];
@@ -227,6 +244,19 @@ struct SraCore {
     int     que_t;          /* producer tail */
     int     que_lock;
 
+#if SRA_DEDUP_PC_PB_CC
+    /* Last transmitted PC (0..127), PB (0..16383), and CC (0..127) per
+       channel; -1 = unsent */
+    signed char out_last_pc[16];
+    int         out_last_pb[16];
+    signed char out_last_cc[16][128];
+#endif
+
+#if SRA_DEDUP_NOTEOFF
+    /* Nonzero while (channel, note) is sounding; cleared on NoteOff */
+    unsigned char out_note_on[16][128];
+#endif
+
     /* Active polyphonic voices */
     SRABYTE voice[MAXVOICE][3]; /* [slot][0=status, 1=note, 2=velocity] */
     int     voice_lock;
@@ -255,6 +285,8 @@ struct SraCore {
        x/4, 8 for x/8 - format A has no denominator and is always 4). */
     SRABYTE tempo, beat, il, ml, el;
     SRABYTE note_value;
+    int     current_beat;   /* 1..beat during playback, 0 when stopped */
+    char    beat_str[MAXSESSION + 1]; /* "@..", ".@.", etc., or "" */
 
     /* Chord state */
     SRABYTE          chord_change;
@@ -296,6 +328,8 @@ struct SraCore {
 
     /* Style file data */
     char    style_name[16];
+    SRABYTE session_bars[MAXSESSION];   /* bars per physical slot (0 = absent) */
+    SRABYTE session_map[6];             /* logical session 0..5 -> slot 0..17 */
     SRABYTE sty_session_init[MAXKIND][MAXSESSION][MAXBARS][16][3];
     SRABYTE sty_session_note[MAXKIND][MAXSESSION][MAXBARS][MAXVOICE / 2][3];
     char    chord_name[12];
@@ -319,6 +353,17 @@ struct SraCore {
     SraStyleBackup *backup;
     int             backup_valid;   /* a loaded style is held in *backup */
 
+    /* External MIDI-IN command mappings loaded from ctrl.cfg */
+    struct {
+        SRABYTE type;     /* 0=none, 1=NoteOn, 2=NoteOff, 3=CC */
+        SRABYTE channel;  /* 0..15 (Ch1..Ch16) */
+        SRABYTE number;   /* 0..127 (note pitch or CC number) */
+        int     cc_value; /* -1 = any value (capture data2), 0..127 = exact match */
+    } midiin_cmds[SRA_CMD_COUNT];
+    SRABYTE midiin_cc_val[SRA_CMD_COUNT]; /* CC value (0..127) per cmd */
+    SRABYTE last_midiin_cc_val;           /* most recent matched CC value */
+    int     cmd_tempo_arg;                /* target BPM for SRA_CMD_SET_TEMPO */
+
     /* Error / shutdown state */
     int last_error;
     int quit_f;
@@ -333,6 +378,7 @@ struct SraCore {
 
 /* sracore.c */
 void sra_append(SraCore *sra, SRABYTE b);
+void sra_update_beat_str(SraCore *sra);
 
 /* Record an error code and notify the host.  Returns normally — callers
    must handle the failure themselves (the engine never exits). */
@@ -356,6 +402,8 @@ void sra_set_note_name(char *buf, SRABYTE note);
 /* sracore_style.c */
 void sra_set_clock(SraCore *sra);
 int  sra_load_style(SraCore *sra, int style_num);
+int  sra_load_style_memory(SraCore *sra, const void *data, size_t len,
+                           SraStyleSource src_type);
 int  sra_is_sustained(const SraCore *sra, SRABYTE status_or_channel);
 
 /* This channel's Expression value scaled to a fade level of 0-127:
@@ -379,9 +427,20 @@ void sra_style_backup_save(SraCore *sra);
 int  sra_style_backup_restore(SraCore *sra);
 
 /* sracore_engine.c */
+#define SRA_MIDIIN_NONE    0
+#define SRA_MIDIIN_NOTEON  1
+#define SRA_MIDIIN_NOTEOFF 2
+#define SRA_MIDIIN_CC      3
+
 void sra_step(SraCore *sra);
 void sra_dump_sty(SraCore *sra);
 void sra_count_note(SraCore *sra);
 void sra_check_com(SraCore *sra);
+int  sra_exec_command(SraCore *sra, SraCommand cmd);
+int  sra_exec_command_by_name(SraCore *sra, const char *name);
+const char *sra_command_name(SraCommand cmd);
+int  sra_load_ctrl_cfg(SraCore *sra, const char *path);
+int  sra_check_midiin_cmd(SraCore *sra, SRABYTE raw_status,
+                          SRABYTE data1, SRABYTE data2);
 
 #endif /* SRACORE_PRIVATE_H */

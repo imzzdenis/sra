@@ -92,8 +92,9 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app);
 /* Reprint setup (called after each keypress). */
 void ui_refresh(AppUI *ui);
 
-/* Called by engine callbacks to display chord / tempo updates. */
-void ui_notify_chord(const char *chord_name, int bpm);
+/* Called by engine callbacks to display chord / time signature / tempo / beat updates. */
+void ui_notify_status(const char *chord_name, int beats_per_bar, int note_value,
+                      int bpm, const char *beat_str);
 
 /* Called by the error callback.  Prints the code on its own line and
    redraws the chord line underneath, so a recoverable style-load

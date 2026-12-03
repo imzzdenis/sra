@@ -1,6 +1,7 @@
 /* sracore_engine.c — real-time step, style playback, transport commands */
 
 #include "sracore_private.h"
+#include <ctype.h>
 
 /* ------------------------------------------------------------------ */
 /* CountNote: re-apply voices for the current session position          */
@@ -12,7 +13,7 @@ void sra_count_note(SraCore *sra) {
     SRABYTE c, d, e;
     SRABYTE *buf  = sra->style_buf;
     int      kind = (int)sra->chord_k;
-    int      sess = (int)sra->session;
+    int      sess = (int)sra->session_map[sra->session];
     int      stime= (int)sra->session_time;
 
     if (stime >= 1) {
@@ -158,7 +159,7 @@ void sra_dump_sty(SraCore *sra) {
     SRABYTE c, d, e;
     SRABYTE *buf  = sra->style_buf;
     int      kind = (int)sra->chord_k;
-    int      sess = (int)sra->session;
+    int      sess = (int)sra->session_map[sra->session];
     int      stime= (int)sra->session_time;
     int      i;
 
@@ -167,8 +168,7 @@ void sra_dump_sty(SraCore *sra) {
         c = buf[base + (++sra->sty_index)];
         if (c >= 0x80) {
             if (c == (SRABYTE)0xff) {
-                sra->msg = (SRABYTE)(CMD_START + sra->offset);
-                sra_check_com(sra);
+                sra_exec_command(sra, SRA_CMD_START);
                 return;
             }
             sra->last_sty_msg = c;
@@ -300,7 +300,339 @@ void sra_dump_sty(SraCore *sra) {
 }
 
 /* ------------------------------------------------------------------ */
-/* CheckCom: transport and arrangement commands                          */
+/* Command execution and name lookup                                    */
+/* ------------------------------------------------------------------ */
+
+static const char *const SRA_CMD_CANONICAL[SRA_CMD_COUNT] = {
+    "START",
+    "STOP",
+    "SYNC_START",
+    "INTRO_ENDING",
+    "FILL_IN",
+    "FILL_ORIGINAL",
+    "FILL_VARIATION",
+    "TO_ORIGINAL",
+    "TO_VARIATION",
+    "FADEOUT",
+    "TEMPO_UP",
+    "TEMPO_DOWN",
+    "CHORD_MODE",
+    "TOGGLE_MBASS",
+    "TOGGLE_ACC",
+    "TOGGLE_ACCBASS",
+    "TOGGLE_DRUM",
+    "TOGGLE_CLOCK",
+    "RESET",
+    "OCTAVE_SHIFT",
+    "LOWER_OCTAVE_SHIFT",
+    "TRANSPOSE_UP",
+    "TRANSPOSE_DOWN",
+    "PATCH_UP",
+    "PATCH_DOWN",
+    "SET_TEMPO",
+    "FUNC_MODE_ON",
+    "FUNC_MODE_OFF",
+    "QUIT"
+};
+
+typedef struct {
+    const char *name;
+    SraCommand  cmd;
+} SraCmdAlias;
+
+static const SraCmdAlias SRA_CMD_ALIASES[] = {
+    { "START",              SRA_CMD_START },
+    { "START_STOP",         SRA_CMD_START },
+    { "STOP",               SRA_CMD_STOP },
+    { "SYNC_START",         SRA_CMD_SYNC_START },
+    { "SYNC",               SRA_CMD_SYNC_START },
+    { "INTRO_ENDING",       SRA_CMD_INTRO_ENDING },
+    { "INTRO",              SRA_CMD_INTRO_ENDING },
+    { "ENDING",             SRA_CMD_INTRO_ENDING },
+    { "IE",                 SRA_CMD_INTRO_ENDING },
+    { "FILL_IN",            SRA_CMD_FILL_IN },
+    { "FILLIN",             SRA_CMD_FILL_IN },
+    { "FILL",               SRA_CMD_FILL_IN },
+    { "FILL_ORIGINAL",      SRA_CMD_FILL_ORIGINAL },
+    { "FILL_TO_ORIGINAL",   SRA_CMD_FILL_ORIGINAL },
+    { "FILL_ORIG",          SRA_CMD_FILL_ORIGINAL },
+    { "FILLIN_A",           SRA_CMD_FILL_ORIGINAL },
+    { "FILL_A",             SRA_CMD_FILL_ORIGINAL },
+    { "FILL_VARIATION",     SRA_CMD_FILL_VARIATION },
+    { "FILL_TO_VARIATION",  SRA_CMD_FILL_VARIATION },
+    { "FILL_VAR",           SRA_CMD_FILL_VARIATION },
+    { "FILLIN_B",           SRA_CMD_FILL_VARIATION },
+    { "FILL_B",             SRA_CMD_FILL_VARIATION },
+    { "TO_ORIGINAL",        SRA_CMD_TO_ORIGINAL },
+    { "ORIGINAL",           SRA_CMD_TO_ORIGINAL },
+    { "VAR_A",              SRA_CMD_TO_ORIGINAL },
+    { "TO_VARIATION",       SRA_CMD_TO_VARIATION },
+    { "VARIATION",          SRA_CMD_TO_VARIATION },
+    { "VAR_B",              SRA_CMD_TO_VARIATION },
+    { "FADEOUT",            SRA_CMD_FADEOUT },
+    { "FADE_OUT",           SRA_CMD_FADEOUT },
+    { "TEMPO_UP",           SRA_CMD_TEMPO_UP },
+    { "TEMPO+",             SRA_CMD_TEMPO_UP },
+    { "TEMPO_DOWN",         SRA_CMD_TEMPO_DOWN },
+    { "TEMPO-",             SRA_CMD_TEMPO_DOWN },
+    { "CHORD_MODE",         SRA_CMD_CHORD_MODE },
+    { "CHANGE_MODE",        SRA_CMD_CHORD_MODE },
+    { "TOGGLE_MBASS",       SRA_CMD_TOGGLE_MBASS },
+    { "MBASS",              SRA_CMD_TOGGLE_MBASS },
+    { "TOGGLE_ACC",         SRA_CMD_TOGGLE_ACC },
+    { "ACC",                SRA_CMD_TOGGLE_ACC },
+    { "TOGGLE_ACCBASS",     SRA_CMD_TOGGLE_ACCBASS },
+    { "ACCBASS",            SRA_CMD_TOGGLE_ACCBASS },
+    { "TOGGLE_DRUM",        SRA_CMD_TOGGLE_DRUM },
+    { "DRUM",               SRA_CMD_TOGGLE_DRUM },
+    { "TOGGLE_CLOCK",       SRA_CMD_TOGGLE_CLOCK },
+    { "MIDI_CLOCK",         SRA_CMD_TOGGLE_CLOCK },
+    { "RESET",              SRA_CMD_RESET },
+    { "OCTAVE_SHIFT",       SRA_CMD_OCTAVE_SHIFT },
+    { "LOWER_OCTAVE_SHIFT", SRA_CMD_LOWER_OCTAVE_SHIFT },
+    { "TRANSPOSE_UP",       SRA_CMD_TRANSPOSE_UP },
+    { "TRANSPOSE+",         SRA_CMD_TRANSPOSE_UP },
+    { "TRANSPOSE_DOWN",     SRA_CMD_TRANSPOSE_DOWN },
+    { "TRANSPOSE-",         SRA_CMD_TRANSPOSE_DOWN },
+    { "PATCH_UP",           SRA_CMD_PATCH_UP },
+    { "PATCH+",             SRA_CMD_PATCH_UP },
+    { "PATCH_DOWN",         SRA_CMD_PATCH_DOWN },
+    { "PATCH-",             SRA_CMD_PATCH_DOWN },
+    { "SET_TEMPO",          SRA_CMD_SET_TEMPO },
+    { "FUNC_MODE_ON",       SRA_CMD_FUNC_MODE_ON },
+    { "FUNC_ON",            SRA_CMD_FUNC_MODE_ON },
+    { "FUNC_MODE_OFF",      SRA_CMD_FUNC_MODE_OFF },
+    { "FUNC_OFF",           SRA_CMD_FUNC_MODE_OFF },
+    { "QUIT",               SRA_CMD_QUIT }
+};
+
+static int sra_strieq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int sra_strinprefix(const char *s, const char *prefix, size_t len) {
+    size_t i;
+    for (i = 0; i < len; i++) {
+        if (!s[i]) return 0;
+        if (tolower((unsigned char)s[i]) != tolower((unsigned char)prefix[i]))
+            return 0;
+    }
+    return 1;
+}
+
+const char *sra_command_name(SraCommand cmd) {
+    if ((int)cmd < 0 || cmd >= SRA_CMD_COUNT) return NULL;
+    return SRA_CMD_CANONICAL[cmd];
+}
+
+int sra_exec_command(SraCore *sra, SraCommand cmd) {
+    if (!sra || (int)cmd < 0 || cmd >= SRA_CMD_COUNT) return 0;
+
+    switch (cmd) {
+    case SRA_CMD_START:
+        if (sra->start_f) {
+            sra_chord_off(sra);
+            sra->key_on_count = 0;
+            sra_lower_on(sra);
+            sra_all_note_off(sra);
+            if (sra->clock_f) sra_append(sra, 0xfc);
+            sra->start_f = 0;
+            sra->sync_f = sra->ief = sra->fill_f = 0;
+            if (sra->current_beat != 0) {
+                sra->current_beat = 0;
+                sra_update_beat_str(sra);
+                if (sra->cb.on_beat) sra->cb.on_beat(sra, sra->cb.userdata);
+            }
+        } else {
+            sra_reset(sra, 1);
+            sra->sty_index = -1;
+            sra->a_time = sra->b_time = 0;
+            sra->session_time = 0;
+            sra->clock3 = 0;
+            if (!sra->ief) sra->session = 1 + (2 * sra->var_f);
+            else           { sra->session = 0; sra_lower_off(sra); }
+            if (sra->clock_f) sra_append(sra, 0xfa);
+            sra->start_f = 1;
+            sra->sync_f = sra->ief = sra->fill_f = 0;
+        }
+        return 1;
+    case SRA_CMD_STOP:
+        if (sra->start_f) return sra_exec_command(sra, SRA_CMD_START);
+        return 1;
+    case SRA_CMD_SYNC_START:
+        if (!sra->start_f) {
+            sra->sync_f = 1;
+            sra_chord_off(sra);
+        }
+        return 1;
+    case SRA_CMD_INTRO_ENDING:
+        sra->ief = 1;
+        return 1;
+    case SRA_CMD_FILL_IN:
+        if (sra->start_f) sra->fill_f = 1;
+        return 1;
+    case SRA_CMD_FILL_ORIGINAL:
+        if (sra->start_f) sra->fill_f = 1;
+        sra->var_f = 0;
+        return 1;
+    case SRA_CMD_FILL_VARIATION:
+        if (sra->start_f) sra->fill_f = 1;
+        sra->var_f = 1;
+        return 1;
+    case SRA_CMD_TO_ORIGINAL:
+        sra->var_f = 0;
+        return 1;
+    case SRA_CMD_TO_VARIATION:
+        sra->var_f = 1;
+        return 1;
+    case SRA_CMD_FADEOUT:
+        if (sra->fadeout_f == -1) sra->fadeout_f = 127;
+        else                      sra->fadeout_f = -2;
+        return 1;
+    case SRA_CMD_TEMPO_UP:
+        if (sra->tempo < 250) { sra->tempo++; sra_set_clock(sra); }
+        return 1;
+    case SRA_CMD_TEMPO_DOWN:
+        if (sra->tempo > 20)  { sra->tempo--; sra_set_clock(sra); }
+        return 1;
+    case SRA_CMD_CHORD_MODE:
+        if (sra->mode) { sra_chord_off(sra); sra->key_on_count = 0; }
+        sra->mode = 1 - sra->mode;
+        return 1;
+    case SRA_CMD_TOGGLE_MBASS:
+        sra->mbass_vf = 1 - sra->mbass_vf;
+        return 1;
+    case SRA_CMD_TOGGLE_ACC:
+        sra->acc_vf = 1 - sra->acc_vf;
+        return 1;
+    case SRA_CMD_TOGGLE_ACCBASS:
+        sra->acc_bass_vf = 1 - sra->acc_bass_vf;
+        return 1;
+    case SRA_CMD_TOGGLE_DRUM:
+        sra->drum_vf = 1 - sra->drum_vf;
+        return 1;
+    case SRA_CMD_TOGGLE_CLOCK:
+        sra->clock_f = 1 - sra->clock_f;
+        return 1;
+    case SRA_CMD_RESET:
+        sra_reset(sra, 0);
+        return 1;
+    case SRA_CMD_OCTAVE_SHIFT:
+        if (sra->offset3 == 12) { sra->offset3 = -12; sra->offset -= 24; }
+        else                    { sra->offset3 += 12;  sra->offset += 12; }
+        return 1;
+    case SRA_CMD_LOWER_OCTAVE_SHIFT:
+        sra->offset2 = (sra->offset2 == 12) ? -12 : sra->offset2 + 12;
+        return 1;
+    case SRA_CMD_TRANSPOSE_UP:
+        if (sra->offset4 < 6) { sra->offset4++; sra->offset++; }
+        return 1;
+    case SRA_CMD_TRANSPOSE_DOWN:
+        if (sra->offset4 > -6) { sra->offset4--; sra->offset--; }
+        return 1;
+    case SRA_CMD_PATCH_UP:
+        if (sra->patch < 127) {
+            sra->patch++;
+            sra_append(sra, (SRABYTE)(0xc0 | sra->key_ch));
+            sra_append(sra, sra->patch);
+        }
+        return 1;
+    case SRA_CMD_PATCH_DOWN:
+        if (sra->patch > 0) {
+            sra->patch--;
+            sra_append(sra, (SRABYTE)(0xc0 | sra->key_ch));
+            sra_append(sra, sra->patch);
+        }
+        return 1;
+    case SRA_CMD_SET_TEMPO: {
+        int t = sra->cmd_tempo_arg;
+        if (t < 20)  t = 20;
+        if (t > 250) t = 250;
+        sra->tempo = (SRABYTE)t;
+        sra_set_clock(sra);
+        return 1;
+    }
+    case SRA_CMD_FUNC_MODE_ON:
+        sra->func = 1;
+        return 1;
+    case SRA_CMD_FUNC_MODE_OFF:
+        sra->func = 0;
+        return 1;
+    case SRA_CMD_QUIT:
+        sra_request_quit(sra);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+int sra_exec_command_by_name(SraCore *sra, const char *name) {
+    size_t i;
+    if (!sra || !name) return 0;
+
+    while (*name && isspace((unsigned char)*name)) name++;
+    if (!*name) return 0;
+
+    /* Parameterised style load: "LOAD_STYLE <num>" or "STYLE <num>" */
+    {
+        const char *arg = NULL;
+        if (sra_strinprefix(name, "LOAD_STYLE", 10) &&
+            (name[10] == ' ' || name[10] == '\t' || name[10] == ':')) {
+            arg = name + 11;
+        } else if (sra_strinprefix(name, "STYLE", 5) &&
+                   (name[5] == ' ' || name[5] == '\t' || name[5] == ':')) {
+            arg = name + 6;
+        }
+        if (arg) {
+            char *endp = NULL;
+            long val;
+            while (*arg && isspace((unsigned char)*arg)) arg++;
+            if (!isdigit((unsigned char)*arg)) return 0;
+            val = strtol(arg, &endp, 10);
+            while (*endp && isspace((unsigned char)*endp)) endp++;
+            if (*endp != '\0' || val < 0 || val > 127) return 0;
+            return sra_load_style(sra, (int)val);
+        }
+    }
+
+    /* Parameterised tempo set: "SET_TEMPO <bpm>" or "TEMPO <bpm>" */
+    {
+        const char *arg = NULL;
+        if (sra_strinprefix(name, "SET_TEMPO", 9) &&
+            (name[9] == ' ' || name[9] == '\t' || name[9] == ':')) {
+            arg = name + 10;
+        } else if (sra_strinprefix(name, "TEMPO", 5) &&
+                   (name[5] == ' ' || name[5] == '\t' || name[5] == ':')) {
+            arg = name + 6;
+        }
+        if (arg) {
+            char *endp = NULL;
+            long val;
+            while (*arg && isspace((unsigned char)*arg)) arg++;
+            if (!isdigit((unsigned char)*arg) && *arg != '-') return 0;
+            val = strtol(arg, &endp, 10);
+            while (*endp && isspace((unsigned char)*endp)) endp++;
+            if (*endp != '\0') return 0;
+            sra->cmd_tempo_arg = (int)val;
+            return sra_exec_command(sra, SRA_CMD_SET_TEMPO);
+        }
+    }
+
+    for (i = 0; i < sizeof(SRA_CMD_ALIASES) / sizeof(SRA_CMD_ALIASES[0]); i++) {
+        if (sra_strieq(name, SRA_CMD_ALIASES[i].name))
+            return sra_exec_command(sra, SRA_CMD_ALIASES[i].cmd);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* CheckCom: MIDI keyboard transport and arrangement commands           */
 /* ------------------------------------------------------------------ */
 
 void sra_check_com(SraCore *sra) {
@@ -310,60 +642,29 @@ void sra_check_com(SraCore *sra) {
         sra->shift_f = 1;
         break;
     case CMD_FILLTO:
-        if (!sra->shift_f && sra->start_f) sra->fill_f = 1;
-        sra->var_f = 0;
+        sra_exec_command(sra, sra->shift_f ? SRA_CMD_TO_ORIGINAL
+                                           : SRA_CMD_FILL_ORIGINAL);
         break;
     case CMD_FILLTV:
-        if (!sra->shift_f && sra->start_f) sra->fill_f = 1;
-        sra->var_f = 1;
+        sra_exec_command(sra, sra->shift_f ? SRA_CMD_TO_VARIATION
+                                           : SRA_CMD_FILL_VARIATION);
         break;
     case CMD_START:
-        if (!sra->shift_f || sra->start_f) {
-            if (sra->start_f) {
-                sra_chord_off(sra);
-                sra->key_on_count = 0;
-                sra_lower_on(sra);
-                sra_all_note_off(sra);
-                if (sra->clock_f) sra_append(sra, 0xfc);
-            } else {
-                sra_reset(sra, 1);
-                sra->sty_index = -1;
-                sra->a_time = sra->b_time = 0;
-                sra->session_time = 0;
-                sra->clock3 = 0;
-                if (!sra->ief) sra->session = 1 + (2 * sra->var_f);
-                else           { sra->session = 0; sra_lower_off(sra); }
-                if (sra->clock_f) sra_append(sra, 0xfa);
-            }
-            sra->start_f = 1 - sra->start_f;
-            sra->sync_f = sra->ief = sra->fill_f = 0;
-        } else {
-            sra->sync_f = 1;
-            sra_chord_off(sra);
-        }
+        sra_exec_command(sra, (!sra->shift_f || sra->start_f)
+                                  ? SRA_CMD_START : SRA_CMD_SYNC_START);
         break;
     case CMD_IE:
-        if (!sra->shift_f) sra->ief = 1;
+        if (!sra->shift_f)      sra_exec_command(sra, SRA_CMD_INTRO_ENDING);
         else if (!sra->start_f) sra->func = 1;
         break;
-    case CMD_FADEOUT:
-        if (sra->fadeout_f == -1) sra->fadeout_f = 127;
-        else                      sra->fadeout_f = -2;
-        break;
-    case CMD_INCTEMPO:
-        if (sra->tempo < 250) { sra->tempo++; sra_set_clock(sra); }
-        break;
-    case CMD_DECTEMPO:
-        if (sra->tempo > 20)  { sra->tempo--; sra_set_clock(sra); }
-        break;
-    case CMD_CHMODE:
-        if (sra->mode) { sra_chord_off(sra); sra->key_on_count = 0; }
-        sra->mode = 1 - sra->mode;
-        break;
-    case CMD_CHMBASSV:   sra->mbass_vf    = 1 - sra->mbass_vf;    break;
-    case CMD_CHACCV:     sra->acc_vf      = 1 - sra->acc_vf;      break;
-    case CMD_CHACCBASSV: sra->acc_bass_vf = 1 - sra->acc_bass_vf; break;
-    case CMD_CHDRUMV:    sra->drum_vf     = 1 - sra->drum_vf;     break;
+    case CMD_FADEOUT:    sra_exec_command(sra, SRA_CMD_FADEOUT);        break;
+    case CMD_INCTEMPO:   sra_exec_command(sra, SRA_CMD_TEMPO_UP);       break;
+    case CMD_DECTEMPO:   sra_exec_command(sra, SRA_CMD_TEMPO_DOWN);     break;
+    case CMD_CHMODE:     sra_exec_command(sra, SRA_CMD_CHORD_MODE);     break;
+    case CMD_CHMBASSV:   sra_exec_command(sra, SRA_CMD_TOGGLE_MBASS);   break;
+    case CMD_CHACCV:     sra_exec_command(sra, SRA_CMD_TOGGLE_ACC);     break;
+    case CMD_CHACCBASSV: sra_exec_command(sra, SRA_CMD_TOGGLE_ACCBASS); break;
+    case CMD_CHDRUMV:    sra_exec_command(sra, SRA_CMD_TOGGLE_DRUM);    break;
     }
 }
 
@@ -471,6 +772,18 @@ void sra_step(SraCore *sra) {
         }
     }
 
+    /* Notify current beat (1..beat) on beat transitions and bar starts */
+    {
+        long t = (sra->t_time > 0) ? sra->t_time : 1L;
+        int new_beat = 1 + (int)((sra->a_time * (long)sra->beat) / t);
+        if (new_beat > (int)sra->beat) new_beat = (int)sra->beat;
+        if (new_beat != sra->current_beat || sra->a_time == 0) {
+            sra->current_beat = new_beat;
+            sra_update_beat_str(sra);
+            if (sra->cb.on_beat) sra->cb.on_beat(sra, sra->cb.userdata);
+        }
+    }
+
     sra_dump_sty(sra);
     sra->a_time++;
 
@@ -487,8 +800,7 @@ void sra_step(SraCore *sra) {
             sra->session = 2 * sra->var_f + 1;
             sra->session_time = 0;
         } else if (sra->session == 5 && sra->session_time == (sra->el - 1)) {
-            sra->msg = (SRABYTE)(CMD_START + sra->offset);
-            sra_check_com(sra);
+            sra_exec_command(sra, SRA_CMD_START);
             return;
         } else {
             sra->session_time++;
@@ -505,7 +817,181 @@ void sra_step(SraCore *sra) {
 
 check_sync:
     if (!sra->start_f && sra->sync_f && sra->chord_c) {
-        sra->msg = (SRABYTE)(CMD_START + sra->offset);
-        sra_check_com(sra);
+        sra_exec_command(sra, SRA_CMD_START);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* ctrl.cfg MIDI-IN command mappings                                    */
+/* ------------------------------------------------------------------ */
+
+static char *sra_trim(char *s) {
+    char *end;
+    while (*s && isspace((unsigned char)*s)) s++;
+    if (!*s) return s;
+    end = s + strlen(s);
+    while (end > s && isspace((unsigned char)end[-1])) end--;
+    *end = '\0';
+    return s;
+}
+
+static int sra_parse_int_range(const char *s, int lo, int hi, int *out) {
+    char *endp = NULL;
+    long v;
+    if (!s || !isdigit((unsigned char)*s)) return 0;
+    v = strtol(s, &endp, 10);
+    if (*endp != '\0' || v < lo || v > hi) return 0;
+    *out = (int)v;
+    return 1;
+}
+
+/* Load MIDI-IN command mappings from `path` (e.g. "ctrl.cfg").
+   Syntax per line:
+     MIDIIN_SRA_CMD_<NAME>=Ch<1..16> <NoteOn|NoteOff|CC> <0..127> [0..127]
+   (The optional 4th number applies to CC events: when present, the CC
+   data2 value must match it exactly; when omitted, any CC value matches
+   and is captured for commands such as SRA_CMD_SET_TEMPO.)
+   Empty right-hand side or missing file simply leaves mappings unset.
+   Returns 1 if file was opened and parsed, 0 if not found. */
+int sra_load_ctrl_cfg(SraCore *sra, const char *path) {
+    FILE *f;
+    char  line[256];
+
+    if (!sra || !path) return 0;
+    memset(sra->midiin_cmds, 0, sizeof(sra->midiin_cmds));
+
+    f = fopen(path, "r");
+    if (!f) return 0;
+
+    while (fgets(line, sizeof(line), f)) {
+        char *hash, *semi, *eq, *key, *val;
+        char *tok_ch, *tok_ev, *tok_num, *tok_val = NULL, *p;
+        const char *cmd_name = NULL;
+        int cmd_idx = -1;
+        int ch = 0, num = 0, cc_val = -1, i;
+        SRABYTE ev_type = SRA_MIDIIN_NONE;
+
+        hash = strchr(line, '#');
+        if (hash) *hash = '\0';
+        semi = strchr(line, ';');
+        if (semi) *semi = '\0';
+
+        key = sra_trim(line);
+        if (!*key) continue;
+
+        eq = strchr(key, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        key = sra_trim(key);
+        val = sra_trim(eq + 1);
+        if (!*val) continue;
+
+        if (sra_strinprefix(key, "MIDIIN_SRA_CMD_", 15))
+            cmd_name = key + 15;
+        else if (sra_strinprefix(key, "SRA_CMD_", 8))
+            cmd_name = key + 8;
+        else
+            continue;
+
+        for (i = 0; i < SRA_CMD_COUNT; i++) {
+            if (sra_strieq(cmd_name, SRA_CMD_CANONICAL[i])) {
+                cmd_idx = i;
+                break;
+            }
+        }
+        if (cmd_idx < 0) continue;
+
+        /* Tokenise "<ChN> <NoteOn|NoteOff|CC> <0..127> [0..127]" */
+        p = val;
+        tok_ch = p;
+        while (*p && !isspace((unsigned char)*p)) p++;
+        if (!*p) continue;
+        *p++ = '\0';
+        while (*p && isspace((unsigned char)*p)) p++;
+
+        tok_ev = p;
+        while (*p && !isspace((unsigned char)*p)) p++;
+        if (!*p) continue;
+        *p++ = '\0';
+        while (*p && isspace((unsigned char)*p)) p++;
+
+        tok_num = p;
+        while (*p && !isspace((unsigned char)*p)) p++;
+        if (*p) {
+            *p++ = '\0';
+            while (*p && isspace((unsigned char)*p)) p++;
+            if (*p) {
+                tok_val = p;
+                while (*p && !isspace((unsigned char)*p)) p++;
+                if (*p) *p = '\0';
+            }
+        }
+
+        if (!sra_strinprefix(tok_ch, "Ch", 2) ||
+            !sra_parse_int_range(tok_ch + 2, 1, 16, &ch))
+            continue;
+
+        if (sra_strieq(tok_ev, "NoteOn"))       ev_type = SRA_MIDIIN_NOTEON;
+        else if (sra_strieq(tok_ev, "NoteOff")) ev_type = SRA_MIDIIN_NOTEOFF;
+        else if (sra_strieq(tok_ev, "CC"))      ev_type = SRA_MIDIIN_CC;
+        else continue;
+
+        if (!sra_parse_int_range(tok_num, 0, 127, &num)) continue;
+
+        if (tok_val) {
+            if (ev_type != SRA_MIDIIN_CC) continue;
+            if (!sra_parse_int_range(tok_val, 0, 127, &cc_val)) continue;
+        }
+
+        sra->midiin_cmds[cmd_idx].type     = ev_type;
+        sra->midiin_cmds[cmd_idx].channel  = (SRABYTE)(ch - 1);
+        sra->midiin_cmds[cmd_idx].number   = (SRABYTE)num;
+        sra->midiin_cmds[cmd_idx].cc_value = cc_val;
+    }
+
+    fclose(f);
+    return 1;
+}
+
+/* Check whether an incoming MIDI-IN message matches a configured
+   MIDIIN_SRA_CMD_* rule.  If matched, stores CC value (for CC events),
+   executes the command, and returns 1 so the caller suppresses sound;
+   otherwise returns 0. */
+int sra_check_midiin_cmd(SraCore *sra, SRABYTE raw_status,
+                         SRABYTE data1, SRABYTE data2) {
+    SRABYTE status_type = raw_status & (SRABYTE)0xf0;
+    SRABYTE ch          = raw_status & (SRABYTE)0x0f;
+    SRABYTE ev_type;
+    int     i;
+
+    if (!sra) return 0;
+
+    if (status_type == 0x90) {
+        ev_type = (data2 > 0) ? SRA_MIDIIN_NOTEON : SRA_MIDIIN_NOTEOFF;
+    } else if (status_type == 0x80) {
+        ev_type = SRA_MIDIIN_NOTEOFF;
+    } else if (status_type == 0xB0) {
+        ev_type = SRA_MIDIIN_CC;
+    } else {
+        return 0;
+    }
+
+    for (i = 0; i < SRA_CMD_COUNT; i++) {
+        if (sra->midiin_cmds[i].type    != ev_type) continue;
+        if (sra->midiin_cmds[i].channel != ch)      continue;
+        if (sra->midiin_cmds[i].number  != data1)   continue;
+
+        if (ev_type == SRA_MIDIIN_CC) {
+            if (sra->midiin_cmds[i].cc_value >= 0 &&
+                data2 != (SRABYTE)sra->midiin_cmds[i].cc_value)
+                continue;
+            sra->last_midiin_cc_val = data2;
+            sra->midiin_cc_val[i]   = data2;
+            if (i == SRA_CMD_SET_TEMPO)
+                sra->cmd_tempo_arg = (int)data2 * 2;
+        }
+        sra_exec_command(sra, (SraCommand)i);
+        return 1;
+    }
+    return 0;
 }

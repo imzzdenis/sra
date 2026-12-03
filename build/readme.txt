@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.11***
-............................11-29-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.12***
+............................12-03-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -81,6 +81,24 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.12:
+    (1) Full 18-section format B loading & fallback. All 18 sections are
+        loaded; if any slot in sections 7-12 (IntroB, MainC, FillInC, MainD,
+        FillInD, EndingB) has length 0, it is automatically filled from the
+        corresponding slot in sections 1-6 (IntroA-EndingA) before validation.
+    (2) Time signature & live beat display. The UI now displays Chord, Time
+        Signature, Tempo, and Current Beat (@.., .@., ..@, etc.; cleared when
+        stopped), backed by new libsracore callbacks and query APIs.
+    (3) External command API & ctrl.cfg MIDI-IN control. Commands can now be
+        triggered by enum/name or mapped in ctrl.cfg (MIDIIN_SRA_CMD_*) to
+        incoming MIDI NoteOn, NoteOff, or CC events (including SET_TEMPO and
+        FUNC_MODE_ON/OFF) without sounding the trigger note.
+    (4) In-memory style loading. sracore_load_style_memory() loads .mid,
+        .stl, or .sty/.prs byte streams directly from memory.
+    (5) MIDI output deduplication & GCV filtering. Filters redundant Program
+        Change, Pitch Bend, Control Change, and Note Off messages, and drops
+        internal GCV CC (CC 110) before output to the MIDI OUT device.
 
 Fixed in Version 4.11:
     (1) Section changes clear sustained notes. Moving between Intro, Main,

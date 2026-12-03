@@ -27,6 +27,13 @@ typedef void (*SraChordCb)(SraCore *sra, void *userdata);
 /* Called whenever tempo changes (display update) */
 typedef void (*SraTempoCb)(SraCore *sra, void *userdata);
 
+/* Called whenever the loaded style's time signature changes (display update) */
+typedef void (*SraTimeSigCb)(SraCore *sra, void *userdata);
+
+/* Called whenever the current beat changes during playback (1..beats_per_bar),
+   or resets to 0 when playback stops. */
+typedef void (*SraBeatCb)(SraCore *sra, void *userdata);
+
 /* Called when the engine reports an error.
    The callback MAY return: the engine no longer terminates the process.
    A style-load failure (codes 1-7) is recoverable — the previously loaded
@@ -46,12 +53,14 @@ typedef void (*SraQuitCb)(SraCore *sra, void *userdata);
 typedef void (*SraTimerCb)(SraCore *sra, void *userdata);
 
 typedef struct {
-    SraChordCb on_chord;  /* may be NULL */
-    SraTempoCb on_tempo;  /* may be NULL */
-    SraErrorCb on_error;  /* must not be NULL */
-    SraTimerCb on_timer;  /* must not be NULL */
-    SraQuitCb  on_quit;   /* may be NULL */
-    void      *userdata;
+    SraChordCb   on_chord;     /* may be NULL */
+    SraTempoCb   on_tempo;     /* may be NULL */
+    SraTimeSigCb on_time_sig;  /* may be NULL */
+    SraBeatCb    on_beat;      /* may be NULL */
+    SraErrorCb   on_error;     /* must not be NULL */
+    SraTimerCb   on_timer;     /* must not be NULL */
+    SraQuitCb    on_quit;      /* may be NULL */
+    void        *userdata;
 } SraCallbacks;
 
 /* ------------------------------------------------------------------ */
@@ -154,6 +163,96 @@ const char *sracore_chord_name(const SraCore *sra);
 /* Current tempo value as stored in the style file (raw, not BPM).
    Displayed BPM = tempo. */
 SRABYTE sracore_tempo(const SraCore *sra);
+
+/* Current time signature numerator (beats per bar, 1..18) and
+   denominator (beat unit: 2, 4, 8, or 16; format A is always x/4). */
+SRABYTE sracore_beats_per_bar(const SraCore *sra);
+SRABYTE sracore_note_value(const SraCore *sra);
+
+/* Current beat within the bar during playback (1..beats_per_bar),
+   or 0 when stopped. */
+int sracore_current_beat(const SraCore *sra);
+
+/* Current beat indicator string, e.g. "@..", ".@.", "..@" for 3/4,
+   or "" (empty string) before playback starts / after playback ends.
+   Points into engine-owned storage; copy if you need to keep it. */
+const char *sracore_beat_str(const SraCore *sra);
+
+/* ------------------------------------------------------------------ */
+/* External command / style control                                     */
+/* (call under the same critical section as sracore_step)               */
+/* ------------------------------------------------------------------ */
+
+typedef enum {
+    SRA_CMD_START = 0,         /* Toggle Start / Stop                    */
+    SRA_CMD_STOP,              /* Stop playback if running               */
+    SRA_CMD_SYNC_START,        /* Arm Sync Start (while stopped)         */
+    SRA_CMD_INTRO_ENDING,      /* Queue Intro (stopped) / Ending (play)  */
+    SRA_CMD_FILL_IN,           /* Trigger Fill-In in current variation   */
+    SRA_CMD_FILL_ORIGINAL,     /* Fill to Original (Main A / C)          */
+    SRA_CMD_FILL_VARIATION,    /* Fill to Variation (Main B / D)         */
+    SRA_CMD_TO_ORIGINAL,       /* Switch to Original without fill        */
+    SRA_CMD_TO_VARIATION,      /* Switch to Variation without fill       */
+    SRA_CMD_FADEOUT,           /* Toggle Fade Out                        */
+    SRA_CMD_TEMPO_UP,          /* Increase tempo by 1 BPM                */
+    SRA_CMD_TEMPO_DOWN,        /* Decrease tempo by 1 BPM                */
+    SRA_CMD_CHORD_MODE,        /* Toggle chord detection mode            */
+    SRA_CMD_TOGGLE_MBASS,      /* Toggle Manual Bass part                */
+    SRA_CMD_TOGGLE_ACC,        /* Toggle Accompaniment parts             */
+    SRA_CMD_TOGGLE_ACCBASS,    /* Toggle Auto Bass part                  */
+    SRA_CMD_TOGGLE_DRUM,       /* Toggle Drum / SubDrum parts            */
+    SRA_CMD_TOGGLE_CLOCK,      /* Toggle MIDI Clock (0xF8/FA/FC) output  */
+    SRA_CMD_RESET,             /* Send MIDI reset                        */
+    SRA_CMD_OCTAVE_SHIFT,      /* Cycle keyboard octave offset (-12/0/12)*/
+    SRA_CMD_LOWER_OCTAVE_SHIFT,/* Cycle Lower octave offset (-12/0/12)   */
+    SRA_CMD_TRANSPOSE_UP,      /* Transpose +1 semitone                  */
+    SRA_CMD_TRANSPOSE_DOWN,    /* Transpose -1 semitone                  */
+    SRA_CMD_PATCH_UP,          /* Upper melody patch +1                  */
+    SRA_CMD_PATCH_DOWN,        /* Upper melody patch -1                  */
+    SRA_CMD_SET_TEMPO,         /* Set tempo (clamped to 20..250 BPM)     */
+    SRA_CMD_FUNC_MODE_ON,      /* Enter Function mode                    */
+    SRA_CMD_FUNC_MODE_OFF,     /* Exit Function mode                     */
+    SRA_CMD_QUIT,              /* Request orderly shutdown               */
+    SRA_CMD_COUNT
+} SraCommand;
+
+/* Trigger a command by enum ID.  Returns 1 if valid and executed, 0 if
+   sra is NULL or cmd is out of range. */
+int sracore_command(SraCore *sra, SraCommand cmd);
+
+/* Set tempo directly (clamped to 20..250 BPM) via SRA_CMD_SET_TEMPO.
+   Returns 1 on success, 0 if sra is NULL. */
+int sracore_set_tempo(SraCore *sra, int bpm);
+
+/* Trigger a command by name (case-insensitive, e.g. "START", "FILLIN",
+   "FILL_ORIGINAL", "SYNC_START", "TEMPO_UP", or "LOAD_STYLE <num>").
+   Returns 1 if recognised and executed (for LOAD_STYLE, 1 on load
+   success and 0 on failure), or 0 if unknown / invalid. */
+int sracore_command_by_name(SraCore *sra, const char *name);
+
+/* Canonical command name for cmd, or NULL if out of range. */
+const char *sracore_command_name(SraCommand cmd);
+
+/* Load style number N (0..127) directly without entering Function mode.
+   Returns 1 on success, 0 on failure (after calling on_error and
+   rolling back the previous style). */
+int sracore_load_style(SraCore *sra, int style_num);
+
+typedef enum {
+    SRA_SRC_AUTO = 0, /* Auto-detect: .mid (Format A/B), .stl, or .sty/.prs */
+    SRA_SRC_MID,      /* Standard MIDI File (SRA format A or B)            */
+    SRA_SRC_STL,      /* Roland .STL                                       */
+    SRA_SRC_STY       /* Yamaha .STY / .PRS                                */
+} SraStyleSource;
+
+/* Load style from an in-memory byte stream (.mid, .stl, or .sty/.prs).
+   `src_type` may be SRA_SRC_AUTO for automatic format detection or an
+   explicit SraStyleSource.  The caller retains ownership of `data` and
+   may free it as soon as this function returns.
+   Returns 1 on success, 0 on failure (after calling on_error and
+   rolling back the previous style). */
+int sracore_load_style_memory(SraCore *sra, const void *data, size_t len,
+                              SraStyleSource src_type);
 
 /* ------------------------------------------------------------------ */
 /* Error / shutdown state                                               */

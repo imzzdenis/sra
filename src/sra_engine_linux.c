@@ -17,14 +17,32 @@ static void cb_timer(SraCore *sra, void *userdata) {
         (long)((ts.tv_sec % 1000L) * 1000000L + ts.tv_nsec / 1000L));
 }
 
+static void cb_notify_ui(SraCore *sra) {
+    ui_notify_status(sracore_chord_name(sra),
+                     (int)sracore_beats_per_bar(sra),
+                     (int)sracore_note_value(sra),
+                     (int)sracore_tempo(sra),
+                     sracore_beat_str(sra));
+}
+
 static void cb_chord(SraCore *sra, void *userdata) {
     (void)userdata;
-    ui_notify_chord(sracore_chord_name(sra), (int)sracore_tempo(sra));
+    cb_notify_ui(sra);
 }
 
 static void cb_tempo(SraCore *sra, void *userdata) {
     (void)userdata;
-    ui_notify_chord(sracore_chord_name(sra), (int)sracore_tempo(sra));
+    cb_notify_ui(sra);
+}
+
+static void cb_time_sig(SraCore *sra, void *userdata) {
+    (void)userdata;
+    cb_notify_ui(sra);
+}
+
+static void cb_beat(SraCore *sra, void *userdata) {
+    (void)userdata;
+    cb_notify_ui(sra);
 }
 
 /* Recoverable: libsracore has already rolled the previous style back
@@ -130,20 +148,24 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
 }
 
 int engine_start(SraEngine *eng, int key_ch, int offset) {
-    SraCallbacks cb;
+    SraCallbacks cb = {0};
     int err;
 
-    cb.on_chord  = cb_chord;
-    cb.on_tempo  = cb_tempo;
-    cb.on_error  = cb_error;
-    cb.on_timer  = cb_timer;
-    cb.on_quit   = cb_quit;
-    cb.userdata  = eng;
+    cb.on_chord    = cb_chord;
+    cb.on_tempo    = cb_tempo;
+    cb.on_time_sig = cb_time_sig;
+    cb.on_beat     = cb_beat;
+    cb.on_error    = cb_error;
+    cb.on_timer    = cb_timer;
+    cb.on_quit     = cb_quit;
+    cb.userdata    = eng;
 
     sracore_set_callbacks(eng->sra, &cb);
     sracore_set_channel(eng->sra, key_ch, offset);
     if ((err = sracore_init(eng->sra)) != 0)
         return err;   /* no threads started; caller reports and exits */
+
+    cb_notify_ui(eng->sra);
 
     pthread_create(&eng->engine_tid,   NULL, engine_thread_func, eng);
     pthread_create(&eng->midi_in_tid,  NULL, midi_in_thread_func, eng);

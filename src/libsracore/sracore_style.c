@@ -52,16 +52,29 @@ void sra_set_clock(SraCore *sra) {
 /* Voice management                                                     */
 /* ------------------------------------------------------------------ */
 
+/* A channel can only be sounding one instance of a given note number at
+   a time, so re-striking a note that is already open REPLACES it rather
+   than adding a second entry.  Without that, the table accumulates
+   duplicates that sra_dec_voice() can never fully clear: it removes one
+   entry per note off, so every unmatched re-strike leaks a voice that
+   sra_count_note() then re-sounds on every later chord change - heard
+   as a stray note, usually a long one, that does not belong to the
+   section being played.
+
+   Two things make a re-strike common.  At load time a style may strike
+   a note that is still open from earlier, and the duplicate is copied
+   into that bar's sty_session_note snapshot.  At playback time
+   sra_count_note() first re-applies the previous bar's snapshot and
+   then replays the current bar from its start, so any note the style
+   re-strikes within the bar arrives twice.  SRA format A rarely showed
+   either, because only ACC3/ACC4 are sustained there and a pad part
+   seldom re-strikes the same note; format B's GCV marks far more parts
+   as sustained, including phrase-like ones that do. */
 void sra_inc_voice(SraCore *sra, SRABYTE cmd, SRABYTE note, SRABYTE vel) {
     int i, free_slot = -1;
-
-    /* A channel cannot sound two copies of one note, so a repeated
-       trigger re-strikes the entry already held instead of taking a
-       second slot.  Duplicate slots would survive the matching
-       note-off, which clears only one of them. */
     for (i = 0; i < MAXVOICE; i++) {
         if (sra->voice[i][0] == cmd && sra->voice[i][1] == note) {
-            sra->voice[i][2] = vel;
+            sra->voice[i][2] = vel;     /* already sounding: re-strike it */
             return;
         }
         if (free_slot < 0 && sra->voice[i][0] == 0x00) free_slot = i;
@@ -250,6 +263,7 @@ int sra_is_sustained(const SraCore *sra, SRABYTE status_or_channel) {
 }
 
 void sra_clear_session(SraCore *sra) {
+    memset(sra->sty_ptr, 0, sizeof(sra->sty_ptr));
     memset(sra->sty_session_init, 0, sizeof(sra->sty_session_init));
     memset(sra->sty_session_note, 0, sizeof(sra->sty_session_note));
     memset(sra->gcv, 0, sizeof(sra->gcv));
@@ -330,10 +344,10 @@ void sra_move_com(SraCore *sra, long a, long b) {
     SRABYTE data[MAXQUEUE];
     SRABYTE *buf = sra->style_buf;
 
-    /* b indexes the last byte of the delta time that closes this slice.
-       A delta above 127 occupies two bytes and the first one has bit 7
-       set, so neither b nor b-1 can begin an event: reading them as a
-       status byte would send the scan past the end of the buffer. */
+    /* b indexes the last byte of the delta time closing this slice.  A
+       delta above 127 takes two bytes and its first one has bit 7 set,
+       so neither b nor b-1 can begin an event: scanning them would read
+       a delta as a status byte and walk off the end of the buffer. */
     last = b - 2;
 
     for (i = a + 2; i <= last; i++) {
@@ -455,14 +469,20 @@ static SRABYTE *sra_smf_to_bytes(smf_t *smf, size_t *out_len) {
     return (SRABYTE *)bytes;
 }
 
-/* .STL -> SMF format 0, in memory (equivalent to stl2mid --sra 2). */
-static SRABYTE *sra_convert_stl(const char *path, size_t *out_len) {
+/* Candidate extensions / source-kind constants, used throughout. */
+#define SRC_SMF 0
+#define SRC_STL 1
+#define SRC_STY 2
+
+/* .STL bytes -> SMF format 0 (in-memory version). */
+static SRABYTE *sra_convert_stl_mem(const SRABYTE *raw, size_t raw_len,
+                                     size_t *out_len) {
     stl_status_t stl_st;
     smf_status_t smf_st;
     stl_file_t  *stl;
     smf_t       *smf, *merged;
 
-    if (!(stl = stl_load_file(path, &stl_st))) return NULL;
+    if (!(stl = stl_load_memory(raw, raw_len, &stl_st))) return NULL;
     smf = stl_to_smf_sra1(stl, &stl_st);
     stl_free(stl);
     if (!smf) return NULL;
@@ -474,14 +494,15 @@ static SRABYTE *sra_convert_stl(const char *path, size_t *out_len) {
     return sra_smf_to_bytes(merged, out_len);
 }
 
-/* .STY / .PRS -> SMF format 0, in memory (equivalent to sty2mid --sra 2). */
-static SRABYTE *sra_convert_sty(const char *path, size_t *out_len) {
+/* .STY/.PRS bytes -> SMF format 0 (in-memory version). */
+static SRABYTE *sra_convert_sty_mem(const SRABYTE *raw, size_t raw_len,
+                                     size_t *out_len) {
     sty_status_t sty_st;
     smf_status_t smf_st;
     sty_file_t  *sty;
     smf_t       *smf, *merged;
 
-    if (!(sty = sty_load_file(path, &sty_st))) return NULL;
+    if (!(sty = sty_load_memory(raw, raw_len, &sty_st))) return NULL;
     smf = sty_to_smf_sra1(sty, &smf_st);
     sty_free(sty);
     if (!smf) return NULL;
@@ -493,14 +514,57 @@ static SRABYTE *sra_convert_sty(const char *path, size_t *out_len) {
     return sra_smf_to_bytes(merged, out_len);
 }
 
+/* .STL -> SMF format 0, via file path.  Delegates to the in-memory
+   version so the conversion logic lives in one place. */
+static SRABYTE *sra_convert_stl(const char *path, size_t *out_len) {
+    size_t   raw_len;
+    SRABYTE *raw    = sra_read_file(path, &raw_len);
+    SRABYTE *result;
+    if (!raw) return NULL;
+    result = sra_convert_stl_mem(raw, raw_len, out_len);
+    free(raw);
+    return result;
+}
+
+/* .STY / .PRS -> SMF format 0, via file path.  Delegates to the in-memory
+   version so the conversion logic lives in one place. */
+static SRABYTE *sra_convert_sty(const char *path, size_t *out_len) {
+    size_t   raw_len;
+    SRABYTE *raw    = sra_read_file(path, &raw_len);
+    SRABYTE *result;
+    if (!raw) return NULL;
+    result = sra_convert_sty_mem(raw, raw_len, out_len);
+    free(raw);
+    return result;
+}
+
+/* Given a raw byte buffer of `kind` (SRC_SMF / SRC_STL / SRC_STY),
+   set *smf_buf / *smf_len to point at a valid SMF-format-0 block.
+   If a conversion was needed, *owned is set to the allocated block
+   that the caller must free(); otherwise *owned is NULL (the caller's
+   buffer is used directly).  Returns 1 on success, 0 on failure. */
+static int sra_prepare_smf_bytes(const SRABYTE *data, size_t len, int kind,
+                                  const SRABYTE **smf_buf, size_t *smf_len,
+                                  SRABYTE **owned) {
+    *owned = NULL;
+    if (kind == SRC_SMF) {
+        *smf_buf = data;
+        *smf_len = len;
+        return 1;
+    }
+    if (kind == SRC_STL)
+        *owned = sra_convert_stl_mem(data, len, smf_len);
+    else
+        *owned = sra_convert_sty_mem(data, len, smf_len);
+    if (!*owned) return 0;
+    *smf_buf = *owned;
+    return 1;
+}
+
 /* Candidate extensions, in priority order: a plain SMF first, then the
    two arranger formats.  The upper-case spellings matter on
    case-sensitive filesystems, where style36.STL would otherwise be
    invisible. */
-#define SRC_SMF 0
-#define SRC_STL 1
-#define SRC_STY 2
-
 static const struct { const char *ext; int kind; } STYLE_SOURCES[] = {
     { "mid", SRC_SMF }, { "MID", SRC_SMF },
     { "stl", SRC_STL }, { "STL", SRC_STL },
@@ -660,20 +724,38 @@ static int sra_format_b_group_ok(const SraFormatB *b, int base) {
     return 1;
 }
 
+/* Fill empty slots (bar count == 0) in Group 2 (slots 6..11: IntroB..EndingB)
+   from the corresponding slots in Group 1 (slots 0..5: IntroA..EndingA)
+   before validating whether the style meets the engine's requirements. */
+static void sra_fill_group2_meta(SraFormatB *b) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        if (b->slot[SRA_B_GROUP_BASE + i] == 0)
+            b->slot[SRA_B_GROUP_BASE + i] = b->slot[i];
+    }
+}
+
 /* Sanity-check what the metadata claims, beyond the tag matching.
-   Returns 1 when the engine can actually play it. */
+   Applies Group 1 -> Group 2 fallback for any 0-bar slots in slots 6..11
+   first, then checks whether the resulting bar counts satisfy the engine. */
 static int sra_format_b_usable(const SraFormatB *b) {
-    if (b->smf_format != 0)                      return 0;  /* needs format 0 */
-    if (b->division < 24 || b->division > 15360) return 0;
-    if (b->tempo_bpm < 10 || b->tempo_bpm > 250) return 0;
-    if (b->note_value != 2 && b->note_value != 4 &&
-        b->note_value != 8 && b->note_value != 16) return 0;
-    if (b->beats_per_bar < 1 || b->beats_per_bar > MAXBEATS) return 0;
-    /* Group 1 always has to be well-formed: when SRA_B_GROUP is 2 it is
-       parsed and thrown away to reach group 2's own segments. */
-    if (!sra_format_b_group_ok(b, 0)) return 0;
-    if (SRA_B_GROUP_BASE != 0 &&
-        !sra_format_b_group_ok(b, SRA_B_GROUP_BASE)) return 0;
+    SraFormatB eff = *b;
+    int i;
+    if (eff.smf_format != 0)                       return 0;  /* needs format 0 */
+    if (eff.division < 24 || eff.division > 15360) return 0;
+    if (eff.tempo_bpm < 10 || eff.tempo_bpm > 250) return 0;
+    if (eff.note_value != 2 && eff.note_value != 4 &&
+        eff.note_value != 8 && eff.note_value != 16) return 0;
+    if (eff.beats_per_bar < 1 || eff.beats_per_bar > MAXBEATS) return 0;
+
+    sra_fill_group2_meta(&eff);
+
+    /* All 18 slots must fit the MAXBARS table dimension (0 = absent). */
+    for (i = 0; i < SRA_B_SLOT_COUNT; i++) {
+        if (eff.slot[i] < 0 || eff.slot[i] > MAXBARS) return 0;
+    }
+    /* The active default group must fit the engine's 6-session model. */
+    if (!sra_format_b_group_ok(&eff, SRA_B_GROUP_BASE)) return 0;
     return 1;
 }
 
@@ -698,6 +780,8 @@ void sra_style_backup_save(SraCore *sra) {
     b->a_time       = sra->a_time;
     b->b_time       = sra->b_time;
     memcpy(b->style_name,       sra->style_name,       sizeof(b->style_name));
+    memcpy(b->session_bars,     sra->session_bars,     sizeof(b->session_bars));
+    memcpy(b->session_map,      sra->session_map,      sizeof(b->session_map));
     memcpy(b->sty_ptr,          sra->sty_ptr,          sizeof(b->sty_ptr));
     memcpy(b->sty_session_init, sra->sty_session_init, sizeof(b->sty_session_init));
     memcpy(b->sty_session_note, sra->sty_session_note, sizeof(b->sty_session_note));
@@ -725,6 +809,8 @@ int sra_style_backup_restore(SraCore *sra) {
     sra->a_time       = b->a_time;
     sra->b_time       = b->b_time;
     memcpy(sra->style_name,       b->style_name,       sizeof(sra->style_name));
+    memcpy(sra->session_bars,     b->session_bars,     sizeof(sra->session_bars));
+    memcpy(sra->session_map,      b->session_map,      sizeof(sra->session_map));
     memcpy(sra->sty_ptr,          b->sty_ptr,          sizeof(sra->sty_ptr));
     memcpy(sra->sty_session_init, b->sty_session_init, sizeof(sra->sty_session_init));
     memcpy(sra->sty_session_note, b->sty_session_note, sizeof(sra->sty_session_note));
@@ -738,36 +824,130 @@ int sra_style_backup_restore(SraCore *sra) {
 /* Style loading                                                        */
 /* ------------------------------------------------------------------ */
 
-/* Load style number N.  The first of styleN.mid / styleN.stl /
-   styleN.sty / styleN.prs that exists is used; .stl and .sty/.prs are
-   converted to SMF format 0 in memory first (see sra_open_style()).
-   Returns 1 on success, 0 on failure; every failure path reports its
-   own code through sra_do_error() and rolls the previous style back,
-   so a bad style file no longer disturbs playback (and no longer
-   terminates the process, as it did before 4.06). */
-int sra_load_style(SraCore *sra, int style_num) {
+/* Group-by-group slot layout in the SMF stream.  Each group runs across
+   all MAXKIND chord types (Major, minor, 7th) before the next group
+   begins.  Format A has only one 6-slot group; format B has six groups
+   covering all 18 slots (matching both stl.c and sty.c). */
+typedef struct {
+    SRABYTE slots[6];
+    int     count;
+} SraSlotGroup;
+
+static const SraSlotGroup SRA_FMT_A_GROUPS[1] = {
+    { { 0, 1, 2, 3, 4, 5 }, 6 }
+};
+
+static const SraSlotGroup SRA_FMT_B_GROUPS[6] = {
+    { {  0,  1,  2,  3,  4,  5 }, 6 }, /* IntroA, MainA, FillInA, MainB, FillInB, EndingA */
+    { {  6,  7,  8,  9, 10, 11 }, 6 }, /* IntroB, MainC, FillInC, MainD, FillInD, EndingB */
+    { { 12, 13,  0,  0,  0,  0 }, 2 }, /* IntroC, EndingC */
+    { { 14, 15,  0,  0,  0,  0 }, 2 }, /* IntroD, EndingD */
+    { { 16,  0,  0,  0,  0,  0 }, 1 }, /* FillInE */
+    { { 17,  0,  0,  0,  0,  0 }, 1 }  /* Break */
+};
+
+typedef struct {
+    const SraSlotGroup *groups;
+    int num_groups;
+    int grp;
+    int kind;
+    int gpos;
+    int slot;
+    int bar;
+} SraParseCursor;
+
+/* Find the first or next non-empty segment (session_bars[slot] > 0)
+   starting from (cur->grp, cur->kind, cur->gpos).  Returns 1 if found,
+   or 0 once all groups have been exhausted. */
+static int sra_seek_nonempty_slot(const SraCore *sra, SraParseCursor *cur) {
+    while (cur->grp < cur->num_groups) {
+        int count = cur->groups[cur->grp].count;
+        while (cur->kind < MAXKIND) {
+            while (cur->gpos < count) {
+                int slot = (int)cur->groups[cur->grp].slots[cur->gpos];
+                if (sra->session_bars[slot] > 0) {
+                    cur->slot = slot;
+                    cur->bar  = 0;
+                    return 1;
+                }
+                cur->gpos++;
+            }
+            cur->gpos = 0;
+            cur->kind++;
+        }
+        cur->kind = 0;
+        cur->grp++;
+    }
+    return 0;
+}
+
+/* True when the parse cursor is already positioned on the very last bar
+   of the final non-empty segment.  Format A files (like style0.mid)
+   commonly end their final Ending bar with FF 2F before reaching
+   t_time, which the original loader accepted as a complete load. */
+static int sra_at_final_bar(const SraCore *sra, const SraParseCursor *cur) {
+    SraParseCursor next = *cur;
+    if (sra->a_time == 0) return 0;
+    if (cur->bar != (int)sra->session_bars[cur->slot] - 1) return 0;
+    next.gpos++;
+    return !sra_seek_nonempty_slot(sra, &next);
+}
+
+/* Auto-detect whether an in-memory style stream is SMF (.mid), Roland
+   .STL, or Yamaha .STY/.PRS.  Returns SRC_SMF, SRC_STL, SRC_STY, or -1
+   if the header does not match any supported format. */
+static int sra_detect_memory_source(const SRABYTE *buf, size_t len) {
+    if (len >= 2 && ((buf[0] == 'G' && buf[1] == '8') ||
+                     (buf[0] == 'E' && buf[1] == 'V')))
+        return SRC_STL;
+
+    if (len >= 14 && memcmp(buf, "MThd", 4) == 0) {
+        SraFormatB fb;
+        size_t pos;
+        unsigned long hdr_len;
+
+        if (sra_detect_format_b(buf, len, &fb))
+            return SRC_SMF;
+
+        hdr_len = ((unsigned long)buf[4] << 24) | ((unsigned long)buf[5] << 16) |
+                  ((unsigned long)buf[6] << 8)  | (unsigned long)buf[7];
+        if (hdr_len <= len - 8) {
+            pos = 8 + (size_t)hdr_len;
+            while (pos + 8 <= len) {
+                unsigned long clen =
+                    ((unsigned long)buf[pos + 4] << 24) |
+                    ((unsigned long)buf[pos + 5] << 16) |
+                    ((unsigned long)buf[pos + 6] << 8)  |
+                    (unsigned long)buf[pos + 7];
+                if (memcmp(buf + pos, "CASM", 4) == 0 ||
+                    memcmp(buf + pos, "OTSc", 4) == 0 ||
+                    memcmp(buf + pos, "FNRc", 4) == 0 ||
+                    memcmp(buf + pos, "MHhd", 4) == 0)
+                    return SRC_STY;
+                if (clen > len - (pos + 8)) break;
+                pos += 8 + (size_t)clen;
+            }
+        }
+        return SRC_SMF;
+    }
+
+    return -1;
+}
+
+/* Parse an SMF format 0 style buffer (already converted if from .STL/.STY)
+   into `sra`.  Assumes the caller has already called sra_style_backup_save().
+   On any failure, restores the previous style and calls sra_do_error(). */
+static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_len) {
     SRABYTE c;
     int     i;
-    int     kind = 0;
     long    index_h = -1, index_n = -1;
-    int     session = 0, session_time = 0;
-    SRABYTE      *data = NULL;
-    size_t        data_len = 0;
     SraByteReader rd;
-    int           open_err;
     SraStyleFormat fmt = SRA_FMT_UNKNOWN;
     SraFormatB    fb;
-    int           pass, passes = 1;
+    SraParseCursor cur;
+    int           completed = 0;
     long          pending_delta = 0;  /* time carried over from discarded
                                          meta / SysEx events */
-
-    sra_style_backup_save(sra);
-
-    if ((open_err = sra_open_style(sra, style_num, &data, &data_len)) != 0) {
-        sra_style_backup_restore(sra);
-        sra_do_error(sra, open_err);
-        return 0;
-    }
 
     rd.buf = data;
     rd.len = data_len;
@@ -779,7 +959,7 @@ int sra_load_style(SraCore *sra, int style_num) {
     memset(&fb, 0, sizeof fb);
     if (sra_detect_format_b(data, data_len, &fb)) {
         if (!sra_format_b_usable(&fb)) {
-            free(data); sra_style_backup_restore(sra);
+            sra_style_backup_restore(sra);
             sra_do_error(sra, 3); return 0;
         }
         fmt = SRA_FMT_B;
@@ -789,10 +969,6 @@ int sra_load_style(SraCore *sra, int style_num) {
         sra->note_value = (SRABYTE)fb.note_value;
         sra->t_time = fb.division * 4 / (long)fb.note_value *
                       (long)fb.beats_per_bar;
-
-        /* Reaching group 2 means parsing group 1 first and throwing it
-           away - see SRA_B_GROUP.  il/ml/el are set per pass below. */
-        passes = (SRA_B_GROUP_BASE != 0) ? 2 : 1;
 
         /* The body starts after a leading blank bar (the converters'
            PAD_LEADING_BLANK_BAR).  Format A has exactly the same gap
@@ -812,7 +988,7 @@ int sra_load_style(SraCore *sra, int style_num) {
         c = (SRABYTE)sra_getc(&rd);
         if (c == (SRABYTE)0x90 && (c = (SRABYTE)sra_getc(&rd)) == 0x00) break;
     }
-    if (i == 512) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 2); return 0; }
+    if (i == 512) { sra_style_backup_restore(sra); sra_do_error(sra, 2); return 0; }
 
     sra->tempo = (SRABYTE)sra_getc(&rd); sra->tempo *= 2;
     for (i = 0; i < 5; i++) sra_getc(&rd); sra->beat = (SRABYTE)sra_getc(&rd);
@@ -820,21 +996,17 @@ int sra_load_style(SraCore *sra, int style_num) {
     for (i = 0; i < 5; i++) sra_getc(&rd); sra->ml   = (SRABYTE)sra_getc(&rd);
     for (i = 0; i < 5; i++) sra_getc(&rd); sra->el   = (SRABYTE)sra_getc(&rd);
 
-    if (sra->tempo < 20  || sra->tempo > 250) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
-    if (sra->beat < 1 || sra->beat > MAXBEATS) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
-    if (sra->il < 1 || sra->il > MAXBARS) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
-    if (sra->ml < 1 || sra->ml > MAXBARS) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
-    if (sra->el < 1 || sra->el > MAXBARS) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
+    if (sra->tempo < 20  || sra->tempo > 250) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
+    if (sra->beat < 1 || sra->beat > MAXBEATS) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
+    if (sra->il < 1 || sra->il > MAXBARS) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
+    if (sra->ml < 1 || sra->ml > MAXBARS) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
+    if (sra->el < 1 || sra->el > MAXBARS) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
 
     for (i = 0; i < 3; i++) sra_getc(&rd);
     c = (SRABYTE)sra_getc(&rd);
     sra->t_time = (c >= 0x80) ? (long)(c - 128) * 128 + sra_getc(&rd) : (long)c;
     }   /* end of format A header */
 
-    /* One pass per 18-segment group.  With SRA_B_GROUP == 2 the first
-       pass consumes group 1 into the buffer and the second overwrites it
-       with group 2, so the tokenizer below is the only one in the file -
-       no separate "fast forward" copy to keep in step with it. */
     /* Published before the parse loop runs: sra_make_session_note()
        consults it (via sra_is_sustained()) while building this style's
        own per-measure voice snapshots.  A failed load restores the
@@ -842,25 +1014,44 @@ int sra_load_style(SraCore *sra, int style_num) {
        sra_style_backup_save()/_restore(). */
     sra->style_format = fmt;
 
-    for (pass = 0; pass < passes; pass++) {
+    memset(sra->session_bars, 0, sizeof(sra->session_bars));
     if (fmt == SRA_FMT_B) {
-        int base = (pass + 1 == passes) ? SRA_B_GROUP_BASE : 0;
-        sra->il = (SRABYTE)fb.slot[base + SRA_B_INTRO_A];
-        sra->ml = (SRABYTE)fb.slot[base + SRA_B_MAIN_A];
-        sra->el = (SRABYTE)fb.slot[base + SRA_B_ENDING_A];
+        for (i = 0; i < SRA_B_SLOT_COUNT; i++)
+            sra->session_bars[i] = (SRABYTE)fb.slot[i];
+        sra->il = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_INTRO_A];
+        sra->ml = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_MAIN_A];
+        sra->el = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_ENDING_A];
+        for (i = 0; i < 6; i++)
+            sra->session_map[i] = (SRABYTE)(SRA_B_GROUP_BASE + i);
+    } else {
+        sra->session_bars[0] = sra->il;
+        sra->session_bars[1] = sra->ml;
+        sra->session_bars[2] = 1;
+        sra->session_bars[3] = sra->ml;
+        sra->session_bars[4] = 1;
+        sra->session_bars[5] = sra->el;
+        for (i = 0; i < 6; i++)
+            sra->session_map[i] = (SRABYTE)i;
     }
-    kind = 0; index_h = index_n = -1;
-    sra->a_time = session = session_time = sra->sty_ptr[0][0][0] = 0;
+
+    sra->a_time = 0;
     sra_clear_session(sra);
 
-    /* SRA format A: the style body is raw MIDI events.  Meta events and
-       SysEx carry nothing the engine uses, and 0xFF collides with the
-       style's own end marker, so they are discarded unconditionally -
-       only End of Track (FF 2F) still terminates the style, which is
-       exactly what used to end this loop (every existing style file
-       stops on its SMF End of Track).  The time a discarded event would
-       have occupied is carried in pending_delta and folded into the next
-       real event's delta, so a bar's total length is preserved. */
+    memset(&cur, 0, sizeof(cur));
+    cur.groups     = (fmt == SRA_FMT_B) ? SRA_FMT_B_GROUPS : SRA_FMT_A_GROUPS;
+    cur.num_groups = (fmt == SRA_FMT_B) ? 6 : 1;
+    if (!sra_seek_nonempty_slot(sra, &cur)) {
+        sra_style_backup_restore(sra); sra_do_error(sra, 6); return 0;
+    }
+    sra->sty_ptr[cur.kind][cur.slot][0] = 0;
+
+    /* Parse all non-empty groups sequentially into style_buf.  Meta
+       events and SysEx carry nothing the engine uses, and 0xFF collides
+       with the style's own end marker, so they are discarded
+       unconditionally - only End of Track (FF 2F) terminates the stream.
+       The time a discarded event would have occupied is carried in
+       pending_delta and folded into the next real event's delta, so a
+       bar's total length is preserved. */
     for (;;) {
         SRABYTE delta;
 
@@ -893,7 +1084,7 @@ int sra_load_style(SraCore *sra, int style_num) {
             if (ch != ACC1 && ch != ACC2 && ch != ACC3 && ch != ACC4 &&
                 ch != ACC5 && ch != ACC6 &&
                 ch != ACCBASS && ch != DRUM && ch != SUBDRUM) {
-                free(data); sra_style_backup_restore(sra); sra_do_error(sra, 4); return 0;
+                sra_style_backup_restore(sra); sra_do_error(sra, 4); return 0;
             }
         }
         if (sra->last_sty_msg <= (SRABYTE)0xbf ||
@@ -901,10 +1092,10 @@ int sra_load_style(SraCore *sra, int style_num) {
             sra->style_buf[++index_n] = (SRABYTE)sra_getc(&rd);
 
         if (index_n > (STYLESIZE - 10)) {
-            free(data); sra_style_backup_restore(sra); sra_do_error(sra, 7); return 0;
+            sra_style_backup_restore(sra); sra_do_error(sra, 7); return 0;
         }
         sra_make_session_note(sra, index_n);
-        sra_make_session_init(sra, index_n, kind, session, session_time);
+        sra_make_session_init(sra, index_n, cur.kind, cur.slot, cur.bar);
 
         delta = (SRABYTE)sra_getc(&rd);
         if (delta >= 0x80) {
@@ -926,7 +1117,7 @@ int sra_load_style(SraCore *sra, int style_num) {
             sra->b_time += pending_delta;
             pending_delta = 0;
             if (sra->b_time > 16383) {   /* beyond the two-byte form */
-                free(data); sra_style_backup_restore(sra);
+                sra_style_backup_restore(sra);
                 sra_do_error(sra, 2); return 0;
             }
             if (sra->b_time > 127) {
@@ -943,57 +1134,157 @@ int sra_load_style(SraCore *sra, int style_num) {
             index_h = index_n;
         }
         sra->a_time += sra->b_time;
-        if (sra->a_time > sra->t_time) { free(data); sra_style_backup_restore(sra); sra_do_error(sra, 5); return 0; }
+        if (sra->a_time > sra->t_time) { sra_style_backup_restore(sra); sra_do_error(sra, 5); return 0; }
 
         if (sra->a_time == sra->t_time) {
-            int prev_kind = kind, prev_session = session;
-
-            sra_save_session_note(sra, kind, session, session_time);
+            sra_save_session_note(sra, cur.kind, cur.slot, cur.bar);
             sra->a_time = 0;
 
-            if (session == 0) {
-                if (session_time < (sra->il - 1)) session_time++;
-                else { session_time = 0; session++; }
-            } else if (session == 1 || session == 3) {
-                if (session_time < (sra->ml - 1)) session_time++;
-                else { session_time = 0; session++; }
-            } else if (session == 2 || session == 4) {
-                session_time = 0; session++;
-            } else if (session == 5) {
-                if (session_time < (sra->el - 1)) session_time++;
-                else {
-                    if (kind == 2) break;
-                    kind++; session_time = 0; session = 0;
-                }
-            }
-            /* Each (chord kind, session) segment is an independent unit,
-               so a note the style leaves open at the end of one must not
-               stay in the voice table while the next is scanned, or
-               every one of that segment's snapshots would record it.
-               Notes held across a bar line inside one segment do carry
-               over, which is what the snapshot is for. */
-            if (kind != prev_kind || session != prev_session) {
+            if (cur.bar + 1 < (int)sra->session_bars[cur.slot]) {
+                cur.bar++;
+            } else {
+                /* Each (chord kind, slot) segment is an independent
+                   musical unit, so the voice table must not carry
+                   across a segment boundary.  Notes held across a BAR
+                   line within one segment still persist. */
                 int v;
                 for (v = 0; v < MAXVOICE; v++) sra->voice[v][0] = 0x00;
                 sra->voice_count = 0;
+
+                cur.gpos++;
+                if (!sra_seek_nonempty_slot(sra, &cur)) {
+                    completed = 1;
+                    break;
+                }
             }
 
-            sra->sty_ptr[kind][session][session_time] = index_n + 1;
+            sra->sty_ptr[cur.kind][cur.slot][cur.bar] = index_n + 1;
         }
     }
 
-    if (kind != 2 || session != 5 || session_time != (sra->el - 1)) {
-        free(data); sra_style_backup_restore(sra); sra_do_error(sra, 6); return 0;
+    if (!completed && !sra_at_final_bar(sra, &cur)) {
+        sra_style_backup_restore(sra); sra_do_error(sra, 6); return 0;
     }
-    }   /* end of pass loop */
 
     sra->style_buf[++index_n] = 0xff;
-    free(data);
+
+    if (fmt == SRA_FMT_B) {
+        int k, bar;
+        for (i = 0; i < 6; i++) {
+            int dst = SRA_B_GROUP_BASE + i;
+            int src = i;
+            if (sra->session_bars[dst] == 0 && sra->session_bars[src] > 0) {
+                int nbars = (int)sra->session_bars[src];
+                sra->session_bars[dst] = (SRABYTE)nbars;
+                for (k = 0; k < MAXKIND; k++) {
+                    for (bar = 0; bar < nbars; bar++) {
+                        sra->sty_ptr[k][dst][bar] = sra->sty_ptr[k][src][bar];
+                        memcpy(sra->sty_session_init[k][dst][bar],
+                               sra->sty_session_init[k][src][bar],
+                               sizeof(sra->sty_session_init[0][0][0]));
+                        memcpy(sra->sty_session_note[k][dst][bar],
+                               sra->sty_session_note[k][src][bar],
+                               sizeof(sra->sty_session_note[0][0][0]));
+                    }
+                }
+            }
+        }
+        sra->il = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_INTRO_A];
+        sra->ml = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_MAIN_A];
+        sra->el = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_ENDING_A];
+    }
 
     for (i = 0; i < MAXVOICE; i++) sra->voice[i][0] = 0x00;
     sra->voice_count = 0;
     sra_set_clock(sra);
+    sra_update_beat_str(sra);
+    if (sra->cb.on_time_sig) sra->cb.on_time_sig(sra, sra->cb.userdata);
+    if (sra->start_f) {
+        sra_all_note_off(sra);
+        sra->sty_index = -1;
+        sra->a_time = sra->b_time = 0;
+        sra->session = 1;
+        sra->session_time = 0;
+    }
     sra->var_f = sra->sync_f = sra->ief = 0;
     sra->backup_valid = 1;   /* a complete style is now loaded */
     return 1;
+}
+
+/* Load style number N.  The first of styleN.mid / styleN.stl /
+   styleN.sty / styleN.prs that exists is used; .stl and .sty/.prs are
+   converted to SMF format 0 in memory first (see sra_open_style()).
+   Returns 1 on success, 0 on failure; every failure path reports its
+   own code through sra_do_error() and rolls the previous style back,
+   so a bad style file no longer disturbs playback (and no longer
+   terminates the process, as it did before 4.06). */
+int sra_load_style(SraCore *sra, int style_num) {
+    SRABYTE *data = NULL;
+    size_t   data_len = 0;
+    int      open_err;
+    int      ok;
+
+    sra_style_backup_save(sra);
+
+    if ((open_err = sra_open_style(sra, style_num, &data, &data_len)) != 0) {
+        sra_style_backup_restore(sra);
+        sra_do_error(sra, open_err);
+        return 0;
+    }
+
+    ok = sra_load_smf_buffer(sra, data, data_len);
+    free(data);
+    return ok;
+}
+
+/* Load style from a caller-provided memory buffer (.mid, .stl, or
+   .sty/.prs).  Returns 1 on success, 0 on failure with rollback. */
+int sra_load_style_memory(SraCore *sra, const void *data, size_t len,
+                          SraStyleSource src_type) {
+    int            kind;
+    const SRABYTE *smf_buf = NULL;
+    SRABYTE       *owned = NULL;
+    size_t         smf_len = 0;
+    int            ok;
+
+    if (!sra) return 0;
+
+    sra_style_backup_save(sra);
+
+    if (!data || len == 0) {
+        sra_style_backup_restore(sra);
+        sra_do_error(sra, 1);
+        return 0;
+    }
+
+    switch (src_type) {
+    case SRA_SRC_AUTO:
+        kind = sra_detect_memory_source((const SRABYTE *)data, len);
+        break;
+    case SRA_SRC_MID: kind = SRC_SMF; break;
+    case SRA_SRC_STL: kind = SRC_STL; break;
+    case SRA_SRC_STY: kind = SRC_STY; break;
+    default:          kind = -1;      break;
+    }
+
+    if (kind < 0) {
+        sra_style_backup_restore(sra);
+        sra_do_error(sra, 2);
+        return 0;
+    }
+
+    strcpy(sra->style_name,
+           (kind == SRC_STL) ? "<mem.stl>" :
+           (kind == SRC_STY) ? "<mem.sty>" : "<mem.mid>");
+
+    if (!sra_prepare_smf_bytes((const SRABYTE *)data, len, kind,
+                               &smf_buf, &smf_len, &owned)) {
+        sra_style_backup_restore(sra);
+        sra_do_error(sra, 2);
+        return 0;
+    }
+
+    ok = sra_load_smf_buffer(sra, smf_buf, smf_len);
+    free(owned);
+    return ok;
 }

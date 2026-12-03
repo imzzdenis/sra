@@ -29,6 +29,20 @@ static void cb_tempo(SraCore *sra, void *userdata) {
     UpdateWindow(eng->hwnd);
 }
 
+static void cb_time_sig(SraCore *sra, void *userdata) {
+    SraEngine *eng = (SraEngine *)userdata;
+    (void)sra;
+    InvalidateRect(eng->hwnd, NULL, TRUE);
+    UpdateWindow(eng->hwnd);
+}
+
+static void cb_beat(SraCore *sra, void *userdata) {
+    SraEngine *eng = (SraEngine *)userdata;
+    (void)sra;
+    InvalidateRect(eng->hwnd, NULL, TRUE);
+    UpdateWindow(eng->hwnd);
+}
+
 /* Recoverable: libsracore has already rolled the previous style back
    and keeps playing, so only report the code.  A failure during
    startup is caught by engine_start()'s return value instead. */
@@ -64,16 +78,18 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
 }
 
 int engine_start(SraEngine *eng, int key_ch, int offset) {
-    SraCallbacks cb;
+    SraCallbacks cb = {0};
     int err;
 
     QueryPerformanceFrequency(&eng->freq);
 
-    cb.on_chord  = cb_chord;
-    cb.on_tempo  = cb_tempo;
-    cb.on_error  = cb_error;
-    cb.on_timer  = cb_timer;
-    cb.on_quit   = cb_quit;
+    cb.on_chord    = cb_chord;
+    cb.on_tempo    = cb_tempo;
+    cb.on_time_sig = cb_time_sig;
+    cb.on_beat     = cb_beat;
+    cb.on_error    = cb_error;
+    cb.on_timer    = cb_timer;
+    cb.on_quit     = cb_quit;
     cb.userdata  = eng;
 
     sracore_set_callbacks(eng->sra, &cb);

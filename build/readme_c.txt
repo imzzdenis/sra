@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.11***
-............................11-29-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.12***
+............................12-03-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -72,6 +72,20 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.12版新增功能:
+    (1)完整載入 format B 18 區段與自動填充: 載入全部 18 區段; 若第 7~12
+       區段(IntroB/MainC/FillInC/MainD/FillInD/EndingB)任一長度為 0,
+       會先自動以第 1~6 區段(IntroA~EndingA)對應資料填充後再行驗證.
+    (2)前端顯示拍號與目前節拍: 畫面依序顯示「和弦、拍號、Tempo、目前節拍」
+       (例如 @.. / .@. / ..@, 停止時清空), libsracore 同步提供對應回呼與查詢.
+    (3)外部指令控制與 ctrl.cfg MIDI-IN 設定: 新增外部指令 API 及 ctrl.cfg
+       設定檔, 可將 MIDI IN 的 NoteOn/NoteOff/CC 事件對應至 SRA 指令
+       (含 SET_TEMPO 與 FUNC_MODE_ON/OFF), 符合時執行指令且不發出聲音.
+    (4)記憶體資料流載入樂風: 新增 sracore_load_style_memory(), 可直接從
+       記憶體緩衝區載入 .mid / .stl / .sty(.prs) 節奏資料.
+    (5)MIDI 輸出重複過濾與 GCV 過濾: 自動略過重複的 PC / Pitch Bend / CC
+       與冗餘的 NoteOff 輸出, 並無條件濾除內部 GCV CC (CC 110).
 
 4.11版修正:
     (1)段落切換會清空持續音. 在Intro/Main/FillIn/Ending之間切換時, 前一個

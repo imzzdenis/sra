@@ -3,11 +3,14 @@
 #include "sra_ui.h"
 #include <termios.h>
 
-/* Module-level state kept for ui_refresh / ui_notify_chord */
-static MidiDevice *g_dev = NULL;
-static AppState   *g_app = NULL;
-static char        g_chord[16]  = "-";
-static int         g_bpm        = 0;
+/* Module-level state kept for ui_refresh / ui_notify_status */
+static MidiDevice *g_dev            = NULL;
+static AppState   *g_app            = NULL;
+static char        g_chord[16]      = "-";
+static int         g_beats_per_bar  = 4;
+static int         g_note_value     = 4;
+static int         g_bpm            = 0;
+static char        g_beat_str[24]   = "";
 
 /* ------------------------------------------------------------------ */
 /* Init                                                                 */
@@ -27,7 +30,7 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
 
     /* ANSI: clear screen, cursor home */
     printf("\033[2J\033[H");
-    printf("Software-based Real-time Arranger v4.11 by ZZ-Denis @ NazoMusic\n");
+    printf("Software-based Real-time Arranger v4.12 by ZZ-Denis @ NazoMusic\n");
     printf("===============================================================\n\n");
 
     if (dev->in_count == 0 && dev->out_count == 0) {
@@ -68,26 +71,33 @@ void ui_refresh(AppUI *ui) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Running phase: chord / tempo display                                 */
+/* Running phase: chord / time signature / tempo / beat display         */
 /* ------------------------------------------------------------------ */
 
-void ui_notify_error(int code) {
-    /* Leave the failed-load message on its own line, then redraw the
-       chord line so the \r updates keep working below it.  The chord
-       line is printed directly rather than through ui_notify_chord(),
-       which would copy g_chord onto itself. */
-    printf("\r  Error(%d)%-30s\n", code, "");
-    printf("  Chord: %-14s  Tempo: %3d BPM  ", g_chord, g_bpm);
+static void ui_print_status_line(void) {
+    /* Order: Chord, TimeSig, Tempo, Current Beat (+4 trailing spaces before cursor) */
+    printf("\r  Chord: %-14s  TimeSig: %d/%-2d  Tempo: %3d BPM  Beat: %s    \033[K",
+           g_chord, g_beats_per_bar, g_note_value, g_bpm, g_beat_str);
     fflush(stdout);
 }
 
-void ui_notify_chord(const char *chord_name, int bpm) {
-    strncpy(g_chord, chord_name ? chord_name : "-", 15);
-    g_chord[15] = '\0';
-    g_bpm = bpm;
-    /* \r overwrites the current line without scrolling. */
-    printf("\r  Chord: %-14s  Tempo: %3d BPM  ", g_chord, g_bpm);
-    fflush(stdout);
+void ui_notify_error(int code) {
+    /* Leave the failed-load message on its own line, then redraw the
+       status line so the \r updates keep working below it. */
+    printf("\r  Error(%d)%-30s\n", code, "");
+    ui_print_status_line();
+}
+
+void ui_notify_status(const char *chord_name, int beats_per_bar, int note_value,
+                      int bpm, const char *beat_str) {
+    strncpy(g_chord, chord_name ? chord_name : "-", sizeof(g_chord) - 1);
+    g_chord[sizeof(g_chord) - 1] = '\0';
+    g_beats_per_bar = beats_per_bar;
+    g_note_value    = note_value;
+    g_bpm           = bpm;
+    strncpy(g_beat_str, beat_str ? beat_str : "", sizeof(g_beat_str) - 1);
+    g_beat_str[sizeof(g_beat_str) - 1] = '\0';
+    ui_print_status_line();
 }
 
 /* ------------------------------------------------------------------ */

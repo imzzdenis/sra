@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.11
+# Software-based Real-time Arranger — Version 4.12
 
-**11-29-2026 · ZZ-Denis @ NazoMusic**
+**12-03-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -90,6 +90,30 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.12
+
+- **Full 18-section format B loading & fallback.** All 18 sections of format B
+  styles are loaded; if any slot in sections 7–12 (`IntroB`, `MainC`, `FillInC`,
+  `MainD`, `FillInD`, `EndingB`) has length 0, it automatically falls back to
+  the corresponding slot in sections 1–6 (`IntroA`–`EndingA`) before
+  validation.
+- **Time signature & live beat display.** The frontend now shows **Chord, Time
+  Signature, Tempo, and Current Beat** (`@..`, `.@.`, `..@`, etc., cleared when
+  stopped). `libsracore` adds `on_time_sig`, `on_beat`, `sracore_beats_per_bar()`,
+  `sracore_note_value()`, `sracore_current_beat()`, and `sracore_beat_str()`.
+- **External command API & `ctrl.cfg` MIDI-IN control.** Added
+  `sracore_command()`, `sracore_command_by_name()`, `sracore_load_style()`,
+  `sracore_set_tempo()`, and `ctrl.cfg` (`MIDIIN_SRA_CMD_*`) to bind external
+  MIDI IN NoteOn/NoteOff/CC events (including value-matched CC and `SET_TEMPO`
+  via CC×2) to engine commands without emitting the trigger note.
+- **In-memory style loading.** Added `sracore_load_style_memory()` to load
+  `.mid`, `.stl`, or `.sty`/`.prs` streams directly from memory.
+- **MIDI output deduplication & GCV filtering.** Filters redundant Program
+  Change, Pitch Bend, Control Change, and Note Off messages, and strips
+  internal GCV CC (`CC 110`) before sending to the MIDI OUT device.
 
 ---
 

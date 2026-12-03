@@ -18,6 +18,14 @@ SraCore *sracore_create(void) {
     sra->acc_bass_vf   = 1;
     sra->drum_vf       = 1;
     strcpy(sra->style_name, "style");
+#if SRA_DEDUP_PC_PB_CC
+    {
+        int i;
+        memset(sra->out_last_pc, -1, sizeof(sra->out_last_pc));
+        for (i = 0; i < 16; i++) sra->out_last_pb[i] = -1;
+        memset(sra->out_last_cc, -1, sizeof(sra->out_last_cc));
+    }
+#endif
     return sra;
 }
 
@@ -48,6 +56,8 @@ int sracore_init(SraCore *sra) {
        cannot restore the previous style, but the engine still runs. */
     sra->backup       = (SraStyleBackup *)calloc(1, sizeof(SraStyleBackup));
     sra->backup_valid = 0;
+
+    sra_load_ctrl_cfg(sra, "ctrl.cfg");
 
     if (!sra_load_style(sra, 0x00))
         return sra->last_error ? sra->last_error : 1;
@@ -119,9 +129,18 @@ void sra_append(SraCore *sra, SRABYTE b) {
    arranger.  raw_status channel bits are replaced with key_ch. */
 void sracore_midi_in(SraCore *sra,
                      SRABYTE raw_status, SRABYTE data1, SRABYTE data2) {
-    SRABYTE msg2  = raw_status & (SRABYTE)0xf0;
-    SRABYTE msg   = msg2 | (SRABYTE)sra->key_ch;
-    SRABYTE msg3  = 0xFF; /* 0xFF = "no key event this message" */
+    SRABYTE msg2;
+    SRABYTE msg;
+    SRABYTE msg3 = 0xFF; /* 0xFF = "no key event this message" */
+
+    /* Check ctrl.cfg MIDI-IN command mappings first using the raw
+       status byte (preserving the original MIDI channel).  Matched
+       messages execute the command and emit no sound. */
+    if (sra_check_midiin_cmd(sra, raw_status, data1, data2))
+        return;
+
+    msg2 = raw_status & (SRABYTE)0xf0;
+    msg  = msg2 | (SRABYTE)sra->key_ch;
 
     switch (msg2) {
     case 0x80:
@@ -172,41 +191,86 @@ int sracore_drain_output(SraCore *sra, SRABYTE buf[3]) {
     SRABYTE status, msg2, d1, d2;
     int     n;
 
-    if (sra->que_h == sra->que_t) return 0;
-
-    status = sra->queue[sra->que_h];
-    msg2   = status & (SRABYTE)0xf0;
-    sra->que_h = (sra->que_h + 1) % MAXQUEUE;
-    d1 = sra->queue[sra->que_h % MAXQUEUE];
-    d2 = sra->queue[(sra->que_h + 1) % MAXQUEUE];
-
-    switch (msg2) {
-    /* 0x80 (Note Off) is listed for completeness.  Nothing queues one
-       today - sracore_midi_in() rewrites an incoming Note Off as Note
-       On velocity 0, and the style path normalises the same way (see
-       sra_dump_sty()) - but it used to: before that normalisation a
-       format B style's real Note Offs reached the queue, fell through
-       to `default:` here and were drained as ONE byte, leaving their
-       two data bytes behind to be read as the next message's status.
-       A missing case in this table silently corrupts the whole output
-       stream, so it covers every three-byte channel message whether or
-       not anything currently produces it. */
-    case 0x80: case 0x90: case 0xa0: case 0xb0: case 0xe0:
-        buf[0] = status; buf[1] = d1; buf[2] = d2;
-        sra->que_h = (sra->que_h + 2) % MAXQUEUE;
-        n = 3;
-        break;
-    case 0xc0: case 0xd0:
-        buf[0] = status; buf[1] = d1;
+    while (sra->que_h != sra->que_t) {
+        status = sra->queue[sra->que_h];
+        msg2   = status & (SRABYTE)0xf0;
         sra->que_h = (sra->que_h + 1) % MAXQUEUE;
-        n = 2;
-        break;
-    default: /* 0xf0 and single-byte system messages */
-        buf[0] = status;
-        n = 1;
-        break;
+        d1 = sra->queue[sra->que_h % MAXQUEUE];
+        d2 = sra->queue[(sra->que_h + 1) % MAXQUEUE];
+
+        switch (msg2) {
+        /* 0x80 (Note Off) is listed for completeness.  Nothing queues one
+           today - sracore_midi_in() rewrites an incoming Note Off as Note
+           On velocity 0, and the style path normalises the same way (see
+           sra_dump_sty()) - but it used to: before that normalisation a
+           format B style's real Note Offs reached the queue, fell through
+           to `default:` here and were drained as ONE byte, leaving their
+           two data bytes behind to be read as the next message's status.
+           A missing case in this table silently corrupts the whole output
+           stream, so it covers every three-byte channel message whether or
+           not anything currently produces it. */
+        case 0x80: case 0x90: case 0xa0: case 0xb0: case 0xe0:
+            buf[0] = status; buf[1] = d1; buf[2] = d2;
+            sra->que_h = (sra->que_h + 2) % MAXQUEUE;
+            n = 3;
+            break;
+        case 0xc0: case 0xd0:
+            buf[0] = status; buf[1] = d1;
+            sra->que_h = (sra->que_h + 1) % MAXQUEUE;
+            n = 2;
+            break;
+        default: /* 0xf0 and single-byte system messages */
+            buf[0] = status;
+            n = 1;
+            break;
+        }
+
+        /* Unconditionally drop internal GCV CC (CC 110) before it reaches
+           any external MIDI OUT device. */
+        if (msg2 == 0xb0 && (d1 & 0x7f) == (SRABYTE)MIDI_CC_SRA_GCV)
+            continue;
+
+#if SRA_DEDUP_PC_PB_CC
+        if (msg2 == 0xc0) {
+            int         ch  = status & 0x0f;
+            signed char val = (signed char)(d1 & 0x7f);
+            if (sra->out_last_pc[ch] == val)
+                continue;
+            sra->out_last_pc[ch] = val;
+        } else if (msg2 == 0xe0) {
+            int ch  = status & 0x0f;
+            int val = ((int)(d2 & 0x7f) << 7) | (int)(d1 & 0x7f);
+            if (sra->out_last_pb[ch] == val)
+                continue;
+            sra->out_last_pb[ch] = val;
+        } else if (msg2 == 0xb0) {
+            int         ch  = status & 0x0f;
+            int         cc  = d1 & 0x7f;
+            signed char val = (signed char)(d2 & 0x7f);
+            if (cc != 120 && cc != 123) {
+                if (sra->out_last_cc[ch][cc] == val)
+                    continue;
+                sra->out_last_cc[ch][cc] = val;
+            }
+        }
+#endif
+
+#if SRA_DEDUP_NOTEOFF
+        if (msg2 == 0x90 && (d2 & 0x7f) > 0) {
+            sra->out_note_on[status & 0x0f][d1 & 0x7f] = 1;
+        } else if (msg2 == 0x80 || (msg2 == 0x90 && (d2 & 0x7f) == 0)) {
+            int ch   = status & 0x0f;
+            int note = d1 & 0x7f;
+            if (!sra->out_note_on[ch][note])
+                continue;
+            sra->out_note_on[ch][note] = 0;
+        } else if (msg2 == 0xb0 && ((d1 & 0x7f) == 120 || (d1 & 0x7f) == 123)) {
+            memset(sra->out_note_on[status & 0x0f], 0, 128);
+        }
+#endif
+        return n;
     }
-    return n;
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,5 +294,59 @@ void sracore_step(SraCore *sra) { sra_step(sra); }
 /* Display queries                                                      */
 /* ------------------------------------------------------------------ */
 
-const char *sracore_chord_name(const SraCore *sra) { return sra->chord_name; }
-SRABYTE     sracore_tempo(const SraCore *sra)       { return sra->tempo; }
+const char *sracore_chord_name(const SraCore *sra)   { return sra->chord_name; }
+SRABYTE     sracore_tempo(const SraCore *sra)        { return sra->tempo; }
+SRABYTE     sracore_beats_per_bar(const SraCore *sra){ return sra->beat; }
+SRABYTE     sracore_note_value(const SraCore *sra)   { return sra->note_value; }
+int         sracore_current_beat(const SraCore *sra) { return sra->current_beat; }
+
+void sra_update_beat_str(SraCore *sra) {
+    int n, i;
+    if (!sra || sra->current_beat <= 0 || sra->beat <= 0) {
+        if (sra) sra->beat_str[0] = '\0';
+        return;
+    }
+    n = (int)sra->beat;
+    if (n > MAXSESSION) n = MAXSESSION;
+    for (i = 0; i < n; i++)
+        sra->beat_str[i] = '.';
+    if (sra->current_beat <= n)
+        sra->beat_str[sra->current_beat - 1] = '@';
+    sra->beat_str[n] = '\0';
+}
+
+const char *sracore_beat_str(const SraCore *sra) {
+    return sra ? sra->beat_str : "";
+}
+
+/* ------------------------------------------------------------------ */
+/* External command / style control                                     */
+/* ------------------------------------------------------------------ */
+
+int sracore_command(SraCore *sra, SraCommand cmd) {
+    return sra_exec_command(sra, cmd);
+}
+
+int sracore_set_tempo(SraCore *sra, int bpm) {
+    if (!sra) return 0;
+    sra->cmd_tempo_arg = bpm;
+    return sra_exec_command(sra, SRA_CMD_SET_TEMPO);
+}
+
+int sracore_command_by_name(SraCore *sra, const char *name) {
+    return sra_exec_command_by_name(sra, name);
+}
+
+const char *sracore_command_name(SraCommand cmd) {
+    return sra_command_name(cmd);
+}
+
+int sracore_load_style(SraCore *sra, int style_num) {
+    if (!sra || style_num < 0 || style_num > 127) return 0;
+    return sra_load_style(sra, style_num);
+}
+
+int sracore_load_style_memory(SraCore *sra, const void *data, size_t len,
+                              SraStyleSource src_type) {
+    return sra_load_style_memory(sra, data, len, src_type);
+}
