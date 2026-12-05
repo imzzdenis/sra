@@ -62,9 +62,10 @@ void midi_device_probe(MidiDevice *dev) {
     memset(dev, 0, sizeof(*dev));
     enumerate_ports(dev->in_ports,  &dev->in_count,
                     dev->out_ports, &dev->out_count);
-    /* Default selection: index 0 */
-    dev->in_index  = 0;
-    dev->out_index = 0;
+    /* Default selection: index 0 for IN/OUT, -1 (none) for CTRL */
+    dev->in_index   = 0;
+    dev->out_index  = 0;
+    dev->ctrl_index = -1;
 }
 
 void midi_device_select_in(MidiDevice *dev, int delta) {
@@ -79,6 +80,12 @@ void midi_device_select_out(MidiDevice *dev, int delta) {
         dev->out_index = next;
 }
 
+void midi_device_select_ctrl(MidiDevice *dev, int delta) {
+    int next = dev->ctrl_index + delta;
+    if (next >= -1 && next < dev->in_count)
+        dev->ctrl_index = next;
+}
+
 /* platform_ctx is unused on Linux (MIDI IN handled by a separate thread). */
 int midi_device_open(MidiDevice *dev, void *platform_ctx) {
     const char *in_addr  = dev->in_ports [dev->in_index ].addr;
@@ -89,11 +96,22 @@ int midi_device_open(MidiDevice *dev, void *platform_ctx) {
     if (snd_rawmidi_open(&dev->h_in, NULL, in_addr, 0) < 0)
         return 888;
 
-    /* SND_RAWMIDI_SYNC ensures each write is flushed immediately. */
-    if (snd_rawmidi_open(NULL, &dev->h_out, out_addr, SND_RAWMIDI_SYNC) < 0) {
+    /* Open output non-sync (flag 0) so snd_rawmidi_write() returns as
+       soon as ALSA queues the bytes in the kernel buffer, matching
+       Windows midiOutShortMsg() without holding the engine mutex. */
+    if (snd_rawmidi_open(NULL, &dev->h_out, out_addr, 0) < 0) {
         snd_rawmidi_close(dev->h_in);
         dev->h_in = NULL;
         return 999;
+    }
+
+    dev->h_ctrl = NULL;
+    if (dev->ctrl_index >= 0 && dev->ctrl_index < dev->in_count &&
+        dev->ctrl_index != dev->in_index) {
+        if (snd_rawmidi_open(&dev->h_ctrl, NULL,
+                             dev->in_ports[dev->ctrl_index].addr, 0) < 0) {
+            dev->h_ctrl = NULL; /* optional device: skip on failure */
+        }
     }
     return 0;
 }

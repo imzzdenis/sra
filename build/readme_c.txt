@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.13***
-............................12-03-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.20***
+............................12-05-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -9,12 +9,18 @@
 軟硬體需求:
     (1) WINDOWS/Linux作業系統.
     (2) MIDI IN/OUT 裝置.
-    (3) 49-Key 以上的MIDI Keyboard.
+    (3) MIDI 鍵盤或 MIDI 控制器.
 
 SRA簡介:
-    (1)提供即時性智慧型伴奏功能(模擬一般現場伴奏琴).
-    (2)可切分(Split)鍵盤成左右鍵兩區域(Lower Channel + Upper Channel).
-    (3)【可直接讀取市售節奏檔】—— Roland 的 .STL 與 YAMAHA 的 .STY / .PRS,
+    (1)完整支援節奏檔案 Intro / Main / FillIn / Ending 每類各四種(A/B/C/D)
+       及 Break 區段與相關控制方式, 並具備自動候補機制.
+    (2)支援無頭模式(Headless)使用: 可透過 sra.ini(Linux) / srawin.ini
+       (Windows) 自動套用裝置與參數啟動, Linux 版並支援無終端機背景執行.
+    (3)支援獨立第二組 MIDI CTRL 控制輸入裝置與 ctrl.cfg 對應: 可將外部
+       MIDI 控制器或鍵盤按鍵對應至 SRA 指令, 專屬控制裝置完全不發出聲音.
+    (4)提供即時性智慧型伴奏功能(模擬一般現場伴奏琴).
+    (5)可切分(Split)鍵盤成左右鍵兩區域(Lower Channel + Upper Channel).
+    (6)【可直接讀取市售節奏檔】—— Roland 的 .STL 與 YAMAHA 的 .STY / .PRS,
        不需任何轉檔步驟, 也不會產生中間檔案.
        節奏檔也可以自行製作成 SMF(MIDI Format 0), 有兩種排版:
            format A  原本的 styleN.mid 設計. 五個參數(Tempo/Beat/IL/ML/EL)
@@ -23,18 +29,19 @@ SRA簡介:
                      以及 18 個區段各自的小節數; 每個聲部也自己宣告
                      要不要被當成持續型音色.
        (不能讀取SMF1格式)
-    (4)【可把 STL/STY 轉成「歌曲化的 MIDI 檔」】—— 這是本專案的特色.
+    (7)【可把 STL/STY 轉成「歌曲化的 MIDI 檔」】—— 這是本專案的特色.
        stl2mid / sty2mid --sra 2 會把 .STL 或 .STY 攤平成一首連續的示範曲:
        每一種和弦、每一個區段依序接在一起, 可以直接用任何播放器或 DAW 試聽.
        而這個檔案本身就是可直接使用的 format B 節奏檔 —— 試聽與安裝是同一個步驟.
-    (5)完全以MIDI鍵盤控制, 不需依靠電腦鍵盤.
-   *(6)SRA目錄下的sra_init.hex檔案, 可存MIDI-Message, 以供初始化.
+    (8)完全以MIDI鍵盤控制, 不需依靠電腦鍵盤.
+   *(9)SRA目錄下的sra_init.hex檔案, 可存MIDI-Message, 以供初始化.
 
 SRA視窗參數:
 [W][X] MIDI Channel:     您鍵盤回授的Channel.
-[O] CTRL Offset:         指令鍵區(見後文)的位移, {-1,0,+1}
-                         如果你的Keyboard有76鍵, 可用+1.
-                         若只有49鍵, 則使用-1.
+[O] CTRL Offset:         指令鍵區(見後文)的位移, {-2, -1, 0, +1, +2}
+                         若你的琴鍵有 88 鍵可使用 +1, 或使用 +2 直接讓鍵盤
+                         全區域可彈(不做控制).
+                         若你的琴鍵少於 61 鍵, 可使用 -1 (49 鍵) 或 -2 (37 鍵).
 
 SRA MIDI鍵盤指令區介紹:
     **[C5是中央C]**
@@ -72,6 +79,23 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.20版新增功能:
+    (1)完整支援 18 區段切換、Break 與通用候補機制: 完整支援 Intro A~D、
+       Main A~D、FillIn A~D 及 Break 指令, 依區段實際存在狀態自動候補
+       (MainC→A、MainD→B、FillC→A、FillD→B、Intro/Ending D→C→B→A),
+       並新增 SRA_CMD_TOGGLE_FILL_SWITCH.
+    (2)獨立第二組 MIDI CTRL 控制輸入裝置: 支援 [R/V] 選擇 MIDI CTRL
+       (預設 none)、sracore_midi_ctrl_in() 及 ctrl.cfg 獨立的
+       CTRL_SRA_CMD_* 規則(範例置於 config/ 目錄).
+    (3)INI 自動啟動與 Linux 真無頭模式: 支援 sra.ini / srawin.ini 自動套用
+       設定與 [F] SAVE & START 存檔啟動, 互動畫面提供 2 秒按任意鍵修改,
+       Linux 支援無終端機背景執行與 Ctrl+C / SIGTERM 安全結束.
+    (4)libsracore 1.8 API 強化: sracore_init() 與載入 style0.* 解耦、
+       新增 sracore_get_status() 狀態快照、sra_reset() 16 聲道 CC #123
+       止音, 以及第一拍 on_beat / SRA_CMD_QUIT 無縫交棒保護
+       (詳見 doc/LIBSRACORE_C.md).
+    (5)CTRL Offset 擴充為 {-2, -1, 0, +1, +2} 並調整 Windows 視窗版面.
 
 4.13版新增功能:
     (1)依解析度縮放的和弦掃描週期: 改用 clock_div 依節奏檔解析度等比縮放
@@ -240,14 +264,14 @@ SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
     Error(888)    MIDI輸入設備錯誤
     Error(999)    MIDI輸出設備錯誤
 	
-專案計畫與目標:
-*本人只會將重心放在libsracore功能的進化與彈性化，不焦點在UI、介面上(例如增加支援Qt、SDL、JACK....等).
-*若要優化、調整UI或介面，請fork本專案.
-*libsracore可能會因日後進化，不透明指標、callback、MIDI檔案格式....等皆有改變的可能.
-
-近期目標:
-    (1)增加電腦鍵盤控制與外接MIDI控制器功能.
-    (2)支援完整的4種 Intro / Main / FillIn / Ending 功能
-       (節奏檔讀取皆已就緒, 僅缺切換功能).
+專案定位與未來方向:
+* libsracore 的 API 介面與控制架構已趨於完善（詳細請參閱 doc/LIBSRACORE_C.md 與
+  doc/LIBSRACORE.md）；核心設計具備高度平台獨立性與低資源佔用特性，亦具有移植至
+  嵌入式系統的潛力（如 ESP32-S3 2MB/4MB PSRAM 等平台），歡迎 fork 本專案實作 GUI
+  或其他平台版本。
+* 本專案重心將持續放在 libsracore 核心引擎的穩定與演進，不以桌面 UI 框架擴充
+  （如 Qt、SDL、JACK 等）為目標；若需客製或調整介面，歡迎 fork 本專案自行延伸。
+* 歡迎社群朋友分享與整理各款 MIDI 鍵盤／控制器的 ctrl.cfg 設定檔（空白範本可參考
+  config/_blank.cfg），共同建立豐富的控制器對應庫，造福更多使用者。
 
 *SRA可以搭配這些Soundfont使用：https://archive.org/details/SF_zzdenis

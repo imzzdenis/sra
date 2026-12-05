@@ -3,10 +3,12 @@
 #include "midi_device.h"
 
 void midi_device_probe(MidiDevice *dev) {
-    dev->in_count  = midiInGetNumDevs();
-    dev->out_count = midiOutGetNumDevs();
-    dev->in_index  = 0;
-    dev->out_index = 0;
+    dev->in_count   = midiInGetNumDevs();
+    dev->out_count  = midiOutGetNumDevs();
+    dev->in_index   = 0;
+    dev->out_index  = 0;
+    dev->ctrl_index = -1;
+    dev->h_ctrl     = NULL;
     if (dev->in_count  > 0)
         midiInGetDevCaps(0, &dev->in_caps,  sizeof(dev->in_caps));
     if (dev->out_count > 0)
@@ -29,6 +31,16 @@ void midi_device_select_out(MidiDevice *dev, int delta) {
     }
 }
 
+void midi_device_select_ctrl(MidiDevice *dev, int delta) {
+    int next = dev->ctrl_index + delta;
+    if (next >= -1 && next < dev->in_count) {
+        dev->ctrl_index = next;
+        if (dev->ctrl_index >= 0)
+            midiInGetDevCaps(dev->ctrl_index, &dev->ctrl_caps,
+                             sizeof(dev->ctrl_caps));
+    }
+}
+
 /* platform_ctx must be an HWND — the window that receives MM_MIM_DATA. */
 int midi_device_open(MidiDevice *dev, void *platform_ctx) {
     HWND hwnd = (HWND)platform_ctx;
@@ -38,5 +50,16 @@ int midi_device_open(MidiDevice *dev, void *platform_ctx) {
     if (midiOutOpen(&dev->h_out, dev->out_index, 0, 0, CALLBACK_NULL))
         return 999;
     midiInStart(dev->h_in);
+
+    dev->h_ctrl = NULL;
+    if (dev->ctrl_index >= 0 && dev->ctrl_index < dev->in_count &&
+        dev->ctrl_index != dev->in_index) {
+        if (midiInOpen(&dev->h_ctrl, dev->ctrl_index,
+                       (DWORD_PTR)hwnd, 0, CALLBACK_WINDOW) == MMSYSERR_NOERROR) {
+            midiInStart(dev->h_ctrl);
+        } else {
+            dev->h_ctrl = NULL; /* optional device: skip on failure */
+        }
+    }
     return 0;
 }

@@ -10,9 +10,9 @@
 /* ------------------------------------------------------------------ */
 
 typedef struct {
-    int status;          /* 0=no device  1=setup  3=running */
+    int status;          /* 0=no device  1=setup  2=autostart  3=running */
     int melody_channel;  /* 0-15, displayed as 1-16         */
-    int ctrl_offset;     /* -1, 0, or +1                    */
+    int ctrl_offset;     /* -2, -1, 0, +1, or +2            */
 } AppState;
 
 /* ------------------------------------------------------------------ */
@@ -39,8 +39,7 @@ typedef struct {
    channel two different volume/reverb settings.  The engine uses,
    1-based, channels 2, 3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 - so the
    setup screen offers only MIDI channel 1 and 4, the two free ones
-   below the accompaniment range.  (14-16 are free too, but out of the
-   range a 49/61-key instrument normally transmits on.) */
+   below the accompaniment range. */
 
 /* Step through the allowed melody channels.  cur/return are 0-based;
    delta is +1 or -1.  A value that is not in the list steps as if it

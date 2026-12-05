@@ -77,7 +77,7 @@ endif
 endif
 
 # ── Sources ──────────────────────────────────────────────────────────
-SRCS_COMMON = midi_msg.c
+SRCS_COMMON = midi_msg.c sra_config.c
 SRCS        = $(SRCS_COMMON) $(SRCS_PLAT)
 OBJS        = $(SRCS:.c=.o)
 

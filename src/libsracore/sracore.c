@@ -12,12 +12,14 @@ SraCore *sracore_create(void) {
     /* match original default initialisers */
     sra->key_off_count   = -1;
     sra->bass_lock       = -1;
-    sra->fadeout_f       = -1;
-    sra->last_chord_grid = -1;
+    sra->fadeout_f          = -1;
+    sra->last_chord_grid    = -1;
+    sra->pending_main_slot  = -1;
     sra->mbass_vf      = 1;
     sra->acc_vf        = 1;
-    sra->acc_bass_vf   = 1;
-    sra->drum_vf       = 1;
+    sra->acc_bass_vf     = 1;
+    sra->drum_vf         = 1;
+    sra->fill_switch     = 1;
     strcpy(sra->style_name, "style");
 #if SRA_DEDUP_PC_PB_CC
     {
@@ -60,8 +62,12 @@ int sracore_init(SraCore *sra) {
 
     sra_load_ctrl_cfg(sra, "ctrl.cfg");
 
-    if (!sra_load_style(sra, 0x00))
-        return sra->last_error ? sra->last_error : 1;
+    sra->tempo        = 120;
+    sra->beat         = 4;
+    sra->note_value   = 4;
+    sra->t_time       = 480;
+    sra->style_loaded = 0;
+    sra_set_clock(sra);
 
     sra->chordd  = 0;
     sra->bass    = 0;
@@ -96,6 +102,13 @@ void sra_do_error(SraCore *sra, int code) {
 /* Function mode + Shift: the player asked to shut down.  This is a
    normal exit request, not an error, so it has its own channel. */
 void sra_request_quit(SraCore *sra) {
+    if (!sra) return;
+    if (sra->start_f) {
+        sra_exec_command(sra, SRA_CMD_STOP);
+    } else {
+        sra_chord_off(sra);
+        sra_all_note_off(sra);
+    }
     sra->quit_f = 1;
     if (sra->cb.on_quit)
         sra->cb.on_quit(sra, sra->cb.userdata);
@@ -128,6 +141,11 @@ void sra_append(SraCore *sra, SRABYTE b) {
 
 /* Decode one incoming keyboard MIDI message, route it through the
    arranger.  raw_status channel bits are replaced with key_ch. */
+int sracore_midi_ctrl_in(SraCore *sra,
+                         SRABYTE raw_status, SRABYTE data1, SRABYTE data2) {
+    return sra_check_ctrl_cmd(sra, raw_status, data1, data2);
+}
+
 void sracore_midi_in(SraCore *sra,
                      SRABYTE raw_status, SRABYTE data1, SRABYTE data2) {
     SRABYTE msg2;
@@ -318,6 +336,67 @@ void sra_update_beat_str(SraCore *sra) {
 
 const char *sracore_beat_str(const SraCore *sra) {
     return sra ? sra->beat_str : "";
+}
+
+int sracore_get_status(const SraCore *sra, SraStatus *out) {
+    if (!sra || !out) return 0;
+    memset(out, 0, sizeof(*out));
+
+    out->style_loaded = sra->style_loaded;
+    memcpy(out->style_name, sra->style_name, sizeof(out->style_name));
+    out->style_name[sizeof(out->style_name) - 1] = '\0';
+    out->tempo         = (int)sra->tempo;
+    out->beats_per_bar = (int)sra->beat;
+    out->note_value    = (int)sra->note_value;
+    memcpy(out->section_bars, sra->session_bars, sizeof(out->section_bars));
+
+    out->playing           = (int)sra->start_f;
+    out->sync_start        = (int)sra->sync_f;
+    out->fadeout           = (sra->fadeout_f >= 0) ? 1 : 0;
+    out->fill_pending      = (int)sra->fill_f;
+    out->ie_pending        = (int)sra->ief;
+    out->pending_main_slot = sra->pending_main_slot;
+    if (sra->start_f && sra->session < 6) {
+        int slot = (int)sra->session_map[sra->session];
+        int tb   = (int)sra->session_bars[slot];
+        if (tb == 0) {
+            tb = (sra->session == 0) ? (int)sra->il :
+                 (sra->session == 5) ? (int)sra->el : (int)sra->ml;
+        }
+        out->active_slot = slot;
+        out->current_bar = (int)sra->session_time + 1;
+        out->total_bars  = tb;
+    } else {
+        out->active_slot = -1;
+        out->current_bar = 0;
+        out->total_bars  = 0;
+    }
+    out->current_beat = sra->current_beat;
+    memcpy(out->beat_str, sra->beat_str, sizeof(sra->beat_str));
+    out->beat_str[sizeof(out->beat_str) - 1] = '\0';
+
+    memcpy(out->chord_name, sra->chord_name, sizeof(out->chord_name));
+    out->chord_name[sizeof(out->chord_name) - 1] = '\0';
+    out->chord_active = (int)sra->chord_c;
+
+    out->part_mbass    = (int)sra->mbass_vf;
+    out->part_acc      = (int)sra->acc_vf;
+    out->part_acc_bass = (int)sra->acc_bass_vf;
+    out->part_drum     = (int)sra->drum_vf;
+    out->midi_clock    = (int)sra->clock_f;
+    out->fill_switch   = (int)sra->fill_switch;
+    out->chord_mode    = (int)sra->mode;
+    out->func_mode     = (int)sra->func;
+
+    out->key_channel         = sra->key_ch;
+    out->transpose           = sra->offset4;
+    out->octave_offset       = sra->offset3;
+    out->lower_octave_offset = sra->offset2;
+    out->melody_patch        = (int)sra->patch;
+
+    out->last_error  = sra->last_error;
+    out->should_quit = sra->quit_f;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */

@@ -12,6 +12,7 @@
 typedef struct {
 #ifdef _WIN32
     CRITICAL_SECTION cs;
+    HANDLE           engine_thread_h;
     DWORD            engine_tid;
     LARGE_INTEGER    freq;       /* QueryPerformanceFrequency result */
     HWND             hwnd;       /* for chord/tempo repaint callbacks */
@@ -19,7 +20,11 @@ typedef struct {
     pthread_mutex_t  cs;
     pthread_t        engine_tid;
     pthread_t        midi_in_tid;
+    pthread_t        midi_ctrl_tid;
+    int              ctrl_thread_started;
 #endif
+    volatile int     stop_requested;
+    int              threads_started;
     MidiDevice      *midi;       /* non-owning reference */
     SraCore         *sra;        /* libsracore engine instance       */
 } SraEngine;

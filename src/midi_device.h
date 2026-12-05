@@ -10,11 +10,13 @@
 #ifdef _WIN32
 
 typedef struct {
-    int         in_index,  out_index;
+    int         in_index,  out_index, ctrl_index;
     int         in_count,  out_count;
     HMIDIIN     h_in;
+    HMIDIIN     h_ctrl;
     HMIDIOUT    h_out;
     MIDIINCAPS  in_caps;
+    MIDIINCAPS  ctrl_caps;
     MIDIOUTCAPS out_caps;
 } MidiDevice;
 
@@ -28,11 +30,12 @@ typedef struct {
 } AlsaPort;
 
 typedef struct {
-    int        in_index,  out_index;
+    int        in_index,  out_index, ctrl_index;
     int        in_count,  out_count;
     AlsaPort   in_ports [ALSA_MAX_PORTS];
     AlsaPort   out_ports[ALSA_MAX_PORTS];
     snd_rawmidi_t *h_in;
+    snd_rawmidi_t *h_ctrl;
     snd_rawmidi_t *h_out;
 } MidiDevice;
 
@@ -46,8 +49,9 @@ typedef struct {
 void midi_device_probe(MidiDevice *dev);
 
 /* Shift the selected IN/OUT device index by delta (+1 or -1).         */
-void midi_device_select_in (MidiDevice *dev, int delta);
-void midi_device_select_out(MidiDevice *dev, int delta);
+void midi_device_select_in  (MidiDevice *dev, int delta);
+void midi_device_select_out (MidiDevice *dev, int delta);
+void midi_device_select_ctrl(MidiDevice *dev, int delta);
 
 /* Open the selected devices.
    platform_ctx:  HWND on Windows (window receives MM_MIM_DATA),

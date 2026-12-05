@@ -25,12 +25,13 @@ void ui_init(AppUI *ui) {
 /* ------------------------------------------------------------------ */
 
 void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
+    (void)ui;
     g_dev = dev;
     g_app = app;
 
     /* ANSI: clear screen, cursor home */
     printf("\033[2J\033[H");
-    printf("Software-based Real-time Arranger v4.13 by ZZ-Denis @ NazoMusic\n");
+    printf("Software-based Real-time Arranger v4.20 by ZZ-Denis @ NazoMusic\n");
     printf("===============================================================\n\n");
 
     if (dev->in_count == 0 && dev->out_count == 0) {
@@ -41,14 +42,14 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
         int in_ok  = dev->in_count  > 0;
         int out_ok = dev->out_count > 0;
 
-        printf("  [Q/Z] MIDI IN  [%d/%d]: %s\n",
+        printf("  [Q/Z] MIDI IN   [%d/%d]: %s\n",
                in_ok  ? dev->in_index  + 1 : 0, dev->in_count,
                in_ok  ? dev->in_ports [dev->in_index ].addr : "(none)");
         if (in_ok)
             printf("         %s\n",
                    dev->in_ports[dev->in_index].name);
 
-        printf("  [E/C] MIDI OUT [%d/%d]: %s\n",
+        printf("  [E/C] MIDI OUT  [%d/%d]: %s\n",
                out_ok ? dev->out_index + 1 : 0, dev->out_count,
                out_ok ? dev->out_ports[dev->out_index].addr : "(none)");
         if (out_ok)
@@ -56,12 +57,21 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
                    dev->out_ports[dev->out_index].name);
 
         printf("  [W/X] Channel : %d   (only 1 or 4)\n", app->melody_channel + 1);
-        printf("  [O]   Ctrl Offset: %d\n\n", app->ctrl_offset);
-
-        if (in_ok && out_ok)
-            printf("  [S] START\n");
+        printf("  [O]   Ctrl Offset: %d\n", app->ctrl_offset);
+        if (dev->ctrl_index >= 0 && dev->ctrl_index < dev->in_count)
+            printf("  [R/V] MIDI CTRL [%d/%d]: %s (%s)\n\n",
+                   dev->ctrl_index + 1, dev->in_count,
+                   dev->in_ports[dev->ctrl_index].addr,
+                   dev->in_ports[dev->ctrl_index].name);
         else
-            printf("  (Need both IN and OUT devices to start)\n");
+            printf("  [R/V] MIDI CTRL : none\n\n");
+
+        if (app->status == 1) {
+            if (in_ok && out_ok)
+                printf("  [S] START   [F] SAVE & START\n");
+            else
+                printf("  (Need both IN and OUT devices to start)\n");
+        }
     }
     fflush(stdout);
 }
@@ -117,9 +127,12 @@ int ui_on_keydown(AppUI *ui, MidiDevice *dev, unsigned int ch,
     case 'x': app->melody_channel = ui_step_melody_channel(app->melody_channel, -1); break;
     case 'o':
         app->ctrl_offset++;
-        if (app->ctrl_offset == 2) app->ctrl_offset = -1;
+        if (app->ctrl_offset == 3) app->ctrl_offset = -2;
         break;
+    case 'r': midi_device_select_ctrl(dev, +1); break;
+    case 'v': midi_device_select_ctrl(dev, -1); break;
     case 's': start = 1; break;
+    case 'f': start = 2; break;
     }
 
     if (!start) ui_refresh(ui);

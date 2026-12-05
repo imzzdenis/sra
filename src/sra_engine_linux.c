@@ -53,9 +53,12 @@ static void cb_error(SraCore *sra, int code, void *userdata) {
     ui_notify_error(code);
 }
 
-/* Function mode + Shift on the keyboard: orderly shutdown. */
+/* Function mode + Shift on the keyboard (or SRA_CMD_QUIT): flush any
+   pending NoteOffs before terminating so nothing stays stuck sounding. */
 static void cb_quit(SraCore *sra, void *userdata) {
-    (void)sra; (void)userdata;
+    SraEngine *eng = (SraEngine *)userdata;
+    (void)sra;
+    if (eng) midi_out_flush(eng);
     exit(0);
 }
 
@@ -63,17 +66,17 @@ static void cb_quit(SraCore *sra, void *userdata) {
 /* ALSA MIDI IN reader thread                                           */
 /* ------------------------------------------------------------------ */
 
-/* Accumulates raw MIDI bytes into complete messages, then calls
-   midi_in_process under the engine mutex.                             */
-static void *midi_in_thread_func(void *arg) {
-    SraEngine     *eng = (SraEngine *)arg;
+/* Accumulates raw MIDI bytes from `handle` into complete messages, then
+   calls midi_ctrl_process (when is_ctrl) or midi_in_process under the
+   engine mutex. */
+static void midi_read_loop(SraEngine *eng, snd_rawmidi_t *handle, int is_ctrl) {
     unsigned char  b;
     unsigned char  msg[3];
     int            got      = 0;  /* bytes collected (msg[0]=status) */
     int            expected = 0;  /* total bytes for this message     */
     int            in_sysex = 0;
 
-    while (snd_rawmidi_read(eng->midi->h_in, &b, 1) == 1) {
+    while (snd_rawmidi_read(handle, &b, 1) == 1) {
         /* SysEx handling */
         if (b == 0xf0) { in_sysex = 1; got = 0; continue; }
         if (b == 0xf7) { in_sysex = 0; got = 0; continue; }
@@ -92,12 +95,26 @@ static void *midi_in_thread_func(void *arg) {
             if (got == expected) {
                 SRABYTE d2 = (expected == 3) ? (SRABYTE)msg[2] : 0;
                 pthread_mutex_lock(&eng->cs);
-                midi_in_process(eng, (SRABYTE)msg[0], (SRABYTE)msg[1], d2);
+                if (is_ctrl)
+                    midi_ctrl_process(eng, (SRABYTE)msg[0], (SRABYTE)msg[1], d2);
+                else
+                    midi_in_process(eng, (SRABYTE)msg[0], (SRABYTE)msg[1], d2);
                 pthread_mutex_unlock(&eng->cs);
                 got = 1; /* running status: keep msg[0], reset data count */
             }
         }
     }
+}
+
+static void *midi_in_thread_func(void *arg) {
+    SraEngine *eng = (SraEngine *)arg;
+    midi_read_loop(eng, eng->midi->h_in, 0);
+    return NULL;
+}
+
+static void *midi_ctrl_thread_func(void *arg) {
+    SraEngine *eng = (SraEngine *)arg;
+    midi_read_loop(eng, eng->midi->h_ctrl, 1);
     return NULL;
 }
 
@@ -114,7 +131,7 @@ static void *engine_thread_func(void *arg) {
     sp.sched_priority = sched_get_priority_max(SCHED_FIFO);
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 
-    while (1) {
+    while (!eng->stop_requested) {
         last_usec = sracore_get_now_usec(eng->sra);
 
         pthread_mutex_lock(&eng->cs);
@@ -140,6 +157,9 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
     (void)platform_ctx;
     eng->midi = midi;
     eng->sra  = sracore_create();
+    eng->stop_requested      = 0;
+    eng->threads_started     = 0;
+    eng->ctrl_thread_started = 0;
     if (!eng->sra) {
         fprintf(stderr, "SRA: out of memory\n");
         exit(1);
@@ -164,15 +184,40 @@ int engine_start(SraEngine *eng, int key_ch, int offset) {
     sracore_set_channel(eng->sra, key_ch, offset);
     if ((err = sracore_init(eng->sra)) != 0)
         return err;   /* no threads started; caller reports and exits */
+    if (!sracore_load_style(eng->sra, 0))
+        return sracore_last_error(eng->sra) ? sracore_last_error(eng->sra) : 1;
 
     cb_notify_ui(eng->sra);
 
     pthread_create(&eng->engine_tid,   NULL, engine_thread_func, eng);
     pthread_create(&eng->midi_in_tid,  NULL, midi_in_thread_func, eng);
+    if (eng->midi && eng->midi->h_ctrl) {
+        pthread_create(&eng->midi_ctrl_tid, NULL, midi_ctrl_thread_func, eng);
+        eng->ctrl_thread_started = 1;
+    }
+    eng->threads_started = 1;
     return 0;
 }
 
 void engine_destroy(SraEngine *eng) {
+    if (!eng) return;
+    if (eng->threads_started) {
+        eng->stop_requested = 1;
+        pthread_cancel(eng->midi_in_tid);
+        if (eng->ctrl_thread_started)
+            pthread_cancel(eng->midi_ctrl_tid);
+        pthread_join(eng->engine_tid, NULL);
+        pthread_join(eng->midi_in_tid, NULL);
+        if (eng->ctrl_thread_started) {
+            pthread_join(eng->midi_ctrl_tid, NULL);
+            eng->ctrl_thread_started = 0;
+        }
+        eng->threads_started = 0;
+        if (eng->sra) {
+            sracore_command(eng->sra, SRA_CMD_STOP);
+            midi_out_flush(eng);
+        }
+    }
     sracore_destroy(eng->sra);
     eng->sra = NULL;
     pthread_mutex_destroy(&eng->cs);

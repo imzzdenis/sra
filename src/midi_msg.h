@@ -10,4 +10,9 @@
 void midi_in_process(SraEngine *eng,
                      SRABYTE status, SRABYTE d1, SRABYTE d2);
 
+/* Forward one decoded MIDI message from the optional MIDI CTRL device
+   into libsracore (command matching only, no sound). */
+void midi_ctrl_process(SraEngine *eng,
+                       SRABYTE status, SRABYTE d1, SRABYTE d2);
+
 #endif /* MIDI_MSG_H */

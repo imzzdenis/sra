@@ -199,6 +199,13 @@ void sra_reset(SraCore *sra, int full) {
 
     if (full) return; /* abbreviated reset: pitch-wheel only */
 
+    /* All Notes Off (CC #123 = 0) on all 16 MIDI channels */
+    for (i = 0; i < 16; i++) {
+        sra_append(sra, (SRABYTE)(0xb0 | i));
+        sra_append(sra, 123);
+        sra_append(sra, 0);
+    }
+
     /* Volume (CC11) and reverb (CC91) for all parts */
     {
         static const struct { SRABYTE ch; SRABYTE vol; SRABYTE rev; } PARTS[] = {
@@ -268,14 +275,7 @@ int sra_is_sustained(const SraCore *sra, SRABYTE status_or_channel) {
     SRABYTE ch = (SRABYTE)(status_or_channel & 0x0f);
 
     /* Only the six melodic accompaniment channels can ever be
-       sustained tones.  ACCBASS has its own voicing rule (root/bass
-       tracking) and DRUM/SUBDRUM must never be transposed at all, so a
-       GCV marker on those channels is ignored outright - and the
-       converters DO emit one there: stl2mid derives GCV from the
-       source track's ACV count, which a drum or bass track can carry
-       just as well as a string pad.  Corpus check: of the 33 format B
-       styles that have any GCV on at all, GCV lands on ACCBASS in 22
-       of them, on DRUM in 22 and on SUBDRUM in 21. */
+       sustained tones; ACCBASS, DRUM, and SUBDRUM ignore GCV markers. */
     if (ch != ACC1 && ch != ACC2 && ch != ACC3 &&
         ch != ACC4 && ch != ACC5 && ch != ACC6) return 0;
 
@@ -745,38 +745,24 @@ static int sra_format_b_group_ok(const SraFormatB *b, int base) {
     return 1;
 }
 
-/* Fill empty slots (bar count == 0) in Group 2 (slots 6..11: IntroB..EndingB)
-   from the corresponding slots in Group 1 (slots 0..5: IntroA..EndingA)
-   before validating whether the style meets the engine's requirements. */
-static void sra_fill_group2_meta(SraFormatB *b) {
-    int i;
-    for (i = 0; i < 6; i++) {
-        if (b->slot[SRA_B_GROUP_BASE + i] == 0)
-            b->slot[SRA_B_GROUP_BASE + i] = b->slot[i];
-    }
-}
-
 /* Sanity-check what the metadata claims, beyond the tag matching.
-   Applies Group 1 -> Group 2 fallback for any 0-bar slots in slots 6..11
-   first, then checks whether the resulting bar counts satisfy the engine. */
+   Both Format A and Format B require Group 1 (slots 0..5: IntroA..EndingA)
+   to be complete and valid; slots 6..17 are optional (0 = absent). */
 static int sra_format_b_usable(const SraFormatB *b) {
-    SraFormatB eff = *b;
     int i;
-    if (eff.smf_format != 0)                       return 0;  /* needs format 0 */
-    if (eff.division < 24 || eff.division > 15360) return 0;
-    if (eff.tempo_bpm < 10 || eff.tempo_bpm > 250) return 0;
-    if (eff.note_value != 2 && eff.note_value != 4 &&
-        eff.note_value != 8 && eff.note_value != 16) return 0;
-    if (eff.beats_per_bar < 1 || eff.beats_per_bar > MAXBEATS) return 0;
-
-    sra_fill_group2_meta(&eff);
+    if (b->smf_format != 0)                      return 0;  /* needs format 0 */
+    if (b->division < 24 || b->division > 15360) return 0;
+    if (b->tempo_bpm < 10 || b->tempo_bpm > 250) return 0;
+    if (b->note_value != 2 && b->note_value != 4 &&
+        b->note_value != 8 && b->note_value != 16) return 0;
+    if (b->beats_per_bar < 1 || b->beats_per_bar > MAXBEATS) return 0;
 
     /* All 18 slots must fit the MAXBARS table dimension (0 = absent). */
     for (i = 0; i < SRA_B_SLOT_COUNT; i++) {
-        if (eff.slot[i] < 0 || eff.slot[i] > MAXBARS) return 0;
+        if (b->slot[i] < 0 || b->slot[i] > MAXBARS) return 0;
     }
-    /* The active default group must fit the engine's 6-session model. */
-    if (!sra_format_b_group_ok(&eff, SRA_B_GROUP_BASE)) return 0;
+    /* Group 1 (slots 0..5) must fit the engine's 6-session model. */
+    if (!sra_format_b_group_ok(b, 0)) return 0;
     return 1;
 }
 
@@ -788,7 +774,7 @@ static int sra_format_b_usable(const SraFormatB *b) {
    the snapshot.  No-op when the snapshot could not be allocated. */
 void sra_style_backup_save(SraCore *sra) {
     SraStyleBackup *b = sra->backup;
-    if (!b) return;
+    if (!b || !sra->backup_valid) return;
 
     b->tempo        = sra->tempo;
     b->beat         = sra->beat;
@@ -1012,10 +998,14 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     if (i == 512) { sra_style_backup_restore(sra); sra_do_error(sra, 2); return 0; }
 
     sra->tempo = (SRABYTE)sra_getc(&rd); sra->tempo *= 2;
-    for (i = 0; i < 5; i++) sra_getc(&rd); sra->beat = (SRABYTE)sra_getc(&rd);
-    for (i = 0; i < 5; i++) sra_getc(&rd); sra->il   = (SRABYTE)sra_getc(&rd);
-    for (i = 0; i < 5; i++) sra_getc(&rd); sra->ml   = (SRABYTE)sra_getc(&rd);
-    for (i = 0; i < 5; i++) sra_getc(&rd); sra->el   = (SRABYTE)sra_getc(&rd);
+    for (i = 0; i < 5; i++) sra_getc(&rd);
+    sra->beat = (SRABYTE)sra_getc(&rd);
+    for (i = 0; i < 5; i++) sra_getc(&rd);
+    sra->il   = (SRABYTE)sra_getc(&rd);
+    for (i = 0; i < 5; i++) sra_getc(&rd);
+    sra->ml   = (SRABYTE)sra_getc(&rd);
+    for (i = 0; i < 5; i++) sra_getc(&rd);
+    sra->el   = (SRABYTE)sra_getc(&rd);
 
     if (sra->tempo < 20  || sra->tempo > 250) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
     if (sra->beat < 1 || sra->beat > MAXBEATS) { sra_style_backup_restore(sra); sra_do_error(sra, 3); return 0; }
@@ -1039,11 +1029,16 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     if (fmt == SRA_FMT_B) {
         for (i = 0; i < SRA_B_SLOT_COUNT; i++)
             sra->session_bars[i] = (SRABYTE)fb.slot[i];
-        sra->il = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_INTRO_A];
-        sra->ml = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_MAIN_A];
-        sra->el = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_ENDING_A];
-        for (i = 0; i < 6; i++)
-            sra->session_map[i] = (SRABYTE)(SRA_B_GROUP_BASE + i);
+        /* Prefer Group 2 (slots 6..11) for each default session; fall back
+           to Group 1 (slots 0..5) for any slot absent in Group 2. */
+        for (i = 0; i < 6; i++) {
+            int g2 = SRA_B_GROUP_BASE + i;
+            sra->session_map[i] = (sra->session_bars[g2] > 0)
+                                ? (SRABYTE)g2 : (SRABYTE)i;
+        }
+        sra->il = sra->session_bars[sra->session_map[0]];
+        sra->ml = sra->session_bars[sra->session_map[1]];
+        sra->el = sra->session_bars[sra->session_map[5]];
     } else {
         sra->session_bars[0] = sra->il;
         sra->session_bars[1] = sra->ml;
@@ -1056,6 +1051,7 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     }
 
     sra->a_time = 0;
+    sra->pending_main_slot = -1;
     sra_clear_session(sra);
 
     memset(&cur, 0, sizeof(cur));
@@ -1189,32 +1185,6 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
 
     sra->style_buf[++index_n] = 0xff;
 
-    if (fmt == SRA_FMT_B) {
-        int k, bar;
-        for (i = 0; i < 6; i++) {
-            int dst = SRA_B_GROUP_BASE + i;
-            int src = i;
-            if (sra->session_bars[dst] == 0 && sra->session_bars[src] > 0) {
-                int nbars = (int)sra->session_bars[src];
-                sra->session_bars[dst] = (SRABYTE)nbars;
-                for (k = 0; k < MAXKIND; k++) {
-                    for (bar = 0; bar < nbars; bar++) {
-                        sra->sty_ptr[k][dst][bar] = sra->sty_ptr[k][src][bar];
-                        memcpy(sra->sty_session_init[k][dst][bar],
-                               sra->sty_session_init[k][src][bar],
-                               sizeof(sra->sty_session_init[0][0][0]));
-                        memcpy(sra->sty_session_note[k][dst][bar],
-                               sra->sty_session_note[k][src][bar],
-                               sizeof(sra->sty_session_note[0][0][0]));
-                    }
-                }
-            }
-        }
-        sra->il = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_INTRO_A];
-        sra->ml = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_MAIN_A];
-        sra->el = sra->session_bars[SRA_B_GROUP_BASE + SRA_B_ENDING_A];
-    }
-
     for (i = 0; i < MAXVOICE; i++) sra->voice[i][0] = 0x00;
     sra->voice_count = 0;
     sra_set_clock(sra);
@@ -1230,6 +1200,7 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     }
     sra->var_f = sra->sync_f = sra->ief = 0;
     sra->backup_valid = 1;   /* a complete style is now loaded */
+    sra->style_loaded = 1;
     return 1;
 }
 

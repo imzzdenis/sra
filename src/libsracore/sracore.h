@@ -81,12 +81,13 @@ void     sracore_set_channel(SraCore *sra, int channel, int offset);
 /* Install all four callbacks at once. */
 void     sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb);
 
-/* Load the default style (style0.mid) and reset all engine state.
-   sracore_set_channel() and sracore_set_callbacks() must be called first.
-   Returns 0 on success, or the error code (see the table below) on
-   failure; on_error has already been called with the same code.
-   The caller decides what to do about it — the engine never exits.
+/* Initialise the engine instance and reset all state without loading
+   any style file.  sracore_set_channel() and sracore_set_callbacks()
+   must be called first.  After sracore_init() succeeds, load a style
+   with sracore_load_style() or sracore_load_style_memory().
+   Returns 0 on success, or 1 on out-of-memory.
 
+   Style-load error codes (reported via on_error on load failure):
      1  style file not found, unreadable, or out of memory
      2  style file format invalid (no 0x90 0x00 header)
      3  style parameter out of range (tempo/beat/IL/ML/EL)
@@ -114,6 +115,13 @@ void sracore_step(SraCore *sra);
    data1, data2: data bytes (data2 ignored for single-data messages). */
 void sracore_midi_in(SraCore *sra,
                      SRABYTE raw_status, SRABYTE data1, SRABYTE data2);
+
+/* Feed one decoded MIDI message from the dedicated MIDI CTRL input
+   device into the engine.  Only checks ctrl.cfg CTRL_SRA_CMD_* rules
+   using raw_status (channel preserved); never emits any notes or audio
+   events.  Returns 1 if a command matched and executed, 0 otherwise. */
+int  sracore_midi_ctrl_in(SraCore *sra,
+                          SRABYTE raw_status, SRABYTE data1, SRABYTE data2);
 
 /* ------------------------------------------------------------------ */
 /* MIDI output  (call under the same critical section as sracore_step) */
@@ -178,6 +186,59 @@ int sracore_current_beat(const SraCore *sra);
    Points into engine-owned storage; copy if you need to keep it. */
 const char *sracore_beat_str(const SraCore *sra);
 
+/* Full engine status snapshot filled by sracore_get_status(). */
+typedef struct {
+    /* Style & basic metadata */
+    int     style_loaded;       /* 0 = none loaded, 1 = loaded             */
+    char    style_name[16];     /* e.g. "style0.mid", "<mem.sty>"          */
+    int     tempo;              /* 20..250 BPM                             */
+    int     beats_per_bar;      /* 1..18                                   */
+    int     note_value;         /* 2, 4, 8, or 16                          */
+    SRABYTE section_bars[18];   /* bars per slot 0..17 (0 = absent)        */
+
+    /* Playback & section progress */
+    int     playing;            /* 0 = stopped, 1 = playing                */
+    int     sync_start;         /* 1 = Sync Start armed                    */
+    int     fadeout;            /* 1 = fade-out active                     */
+    int     fill_pending;       /* 1 = Fill-In / Break queued              */
+    int     ie_pending;         /* 1 = Intro / Ending queued               */
+    int     active_slot;        /* playing slot 0..17, or -1 when stopped  */
+    int     pending_main_slot;  /* deferred next-bar Main slot, or -1      */
+    int     current_bar;        /* 1..total_bars while playing, 0 stopped  */
+    int     total_bars;         /* bars in active section, 0 stopped       */
+    int     current_beat;       /* 1..beats_per_bar while playing, 0 stop  */
+    char    beat_str[20];       /* "@..", ".@.", etc., or ""               */
+
+    /* Chord state */
+    char    chord_name[12];     /* e.g. "Cm7", "F#maj9/C#", or ""          */
+    int     chord_active;       /* 1 = chord sounding                      */
+
+    /* Part & feature toggles (0/1) */
+    int     part_mbass;
+    int     part_acc;
+    int     part_acc_bass;
+    int     part_drum;
+    int     midi_clock;
+    int     fill_switch;
+    int     chord_mode;
+    int     func_mode;
+
+    /* Pitch, patch & channel settings */
+    int     key_channel;        /* 0..15                                   */
+    int     transpose;          /* -6..+6 semitones                        */
+    int     octave_offset;      /* -12 / 0 / +12                           */
+    int     lower_octave_offset;/* -12 / 0 / +12                           */
+    int     melody_patch;       /* 0..127                                  */
+
+    /* Error & shutdown flags */
+    int     last_error;         /* most recent error code, 0 if none       */
+    int     should_quit;        /* 1 = quit requested                      */
+} SraStatus;
+
+/* Fill `out` with a complete snapshot of the engine's current state.
+   Returns 1 on success, 0 if sra or out is NULL. */
+int sracore_get_status(const SraCore *sra, SraStatus *out);
+
 /* ------------------------------------------------------------------ */
 /* External command / style control                                     */
 /* (call under the same critical section as sracore_step)               */
@@ -187,12 +248,19 @@ typedef enum {
     SRA_CMD_START = 0,         /* Toggle Start / Stop                    */
     SRA_CMD_STOP,              /* Stop playback if running               */
     SRA_CMD_SYNC_START,        /* Arm Sync Start (while stopped)         */
-    SRA_CMD_INTRO_ENDING,      /* Queue Intro (stopped) / Ending (play)  */
-    SRA_CMD_FILL_IN,           /* Trigger Fill-In in current variation   */
-    SRA_CMD_FILL_ORIGINAL,     /* Fill to Original (Main A / C)          */
-    SRA_CMD_FILL_VARIATION,    /* Fill to Variation (Main B / D)         */
-    SRA_CMD_TO_ORIGINAL,       /* Switch to Original without fill        */
-    SRA_CMD_TO_VARIATION,      /* Switch to Variation without fill       */
+    SRA_CMD_INTRO_ENDING_A,    /* Queue Intro A (stopped) / Ending A     */
+    SRA_CMD_INTRO_ENDING_B,    /* Queue Intro B (stopped) / Ending B     */
+    SRA_CMD_INTRO_ENDING_C,    /* Queue Intro C (stopped) / Ending C     */
+    SRA_CMD_INTRO_ENDING_D,    /* Queue Intro D (stopped) / Ending D     */
+    SRA_CMD_BREAK,             /* Trigger Break (fallback to Fill-In)    */
+    SRA_CMD_FILL_A,            /* Fill A (into Main B / Variation)       */
+    SRA_CMD_FILL_B,            /* Fill B (into Main A / Original)        */
+    SRA_CMD_FILL_C,            /* Fill C (into Main D / Variation)       */
+    SRA_CMD_FILL_D,            /* Fill D (into Main C / Original)        */
+    SRA_CMD_MAIN_A,            /* Switch to Main A without fill          */
+    SRA_CMD_MAIN_B,            /* Switch to Main B without fill          */
+    SRA_CMD_MAIN_C,            /* Switch to Main C without fill          */
+    SRA_CMD_MAIN_D,            /* Switch to Main D without fill          */
     SRA_CMD_FADEOUT,           /* Toggle Fade Out                        */
     SRA_CMD_TEMPO_UP,          /* Increase tempo by 1 BPM                */
     SRA_CMD_TEMPO_DOWN,        /* Decrease tempo by 1 BPM                */
@@ -202,6 +270,7 @@ typedef enum {
     SRA_CMD_TOGGLE_ACCBASS,    /* Toggle Auto Bass part                  */
     SRA_CMD_TOGGLE_DRUM,       /* Toggle Drum / SubDrum parts            */
     SRA_CMD_TOGGLE_CLOCK,      /* Toggle MIDI Clock (0xF8/FA/FC) output  */
+    SRA_CMD_TOGGLE_FILL_SWITCH,/* Toggle Main switch after Fill-In (on)  */
     SRA_CMD_RESET,             /* Send MIDI reset                        */
     SRA_CMD_OCTAVE_SHIFT,      /* Cycle keyboard octave offset (-12/0/12)*/
     SRA_CMD_LOWER_OCTAVE_SHIFT,/* Cycle Lower octave offset (-12/0/12)   */
@@ -246,6 +315,7 @@ typedef enum {
 } SraStyleSource;
 
 /* Load style from an in-memory byte stream (.mid, .stl, or .sty/.prs).
+   `data` must be non-NULL and `len > 0`.
    `src_type` may be SRA_SRC_AUTO for automatic format detection or an
    explicit SraStyleSource.  The caller retains ownership of `data` and
    may free it as soon as this function returns.

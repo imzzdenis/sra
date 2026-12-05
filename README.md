@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.13
+# Software-based Real-time Arranger — Version 4.20
 
-**12-03-2026 · ZZ-Denis @ NazoMusic**
+**12-05-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -15,15 +15,18 @@ All source code in this project is licensed under the **AGPLv3**
 
 1. Windows or Linux operating system
 2. A MIDI IN/OUT device
-3. A MIDI keyboard with 49 keys or more
+3. A MIDI keyboard or MIDI controller
 
 ---
 
 ## Overview
 
-1. Provides real-time intelligent auto-accompaniment (simulates a live arranger keyboard).
-2. Splits the keyboard into two zones: **Lower Channel** and **Upper Channel**.
-3. **Plays commercial style files directly** — **Roland `.STL`** and **Yamaha
+1. **Full 18-section style playback & control.** Supports all four variations each of **Intro**, **Main**, **Fill-In**, and **Ending** (`A/B/C/D`), plus **Break**, with automatic section fallback and external command control.
+2. **Headless / unattended operation.** Supports automatic startup via `sra.ini` (Linux) / `srawin.ini` (Windows), including true terminal-free background execution on Linux.
+3. **Dedicated MIDI CTRL input & `ctrl.cfg` mapping.** Supports an optional second MIDI input device (`MIDI CTRL`) dedicated solely to triggering SRA commands without emitting notes, configurable via `ctrl.cfg`.
+4. Provides real-time intelligent auto-accompaniment (simulates a live arranger keyboard).
+5. Splits the keyboard into two zones: **Lower Channel** and **Upper Channel**.
+6. **Plays commercial style files directly** — **Roland `.STL`** and **Yamaha
    `.STY` / `.PRS`** — no conversion step and no intermediate file. Style files
    can also be user-created as **SMF (MIDI Format 0)**, in either of SRA's two
    layouts: **format A** is the original `styleN.mid` design, whose five
@@ -32,12 +35,12 @@ All source code in this project is licensed under the **AGPLv3**
    an explicit header carries the real BPM, the time signature's denominator and
    all 18 section lengths, and each part declares for itself whether it is a
    sustained tone. *(SMF Format 1 is not supported.)*
-4. **Turns a style into a song.** `stl2mid` / `sty2mid --sra 2` lay a `.STL` or
+7. **Turns a style into a song.** `stl2mid` / `sty2mid --sra 2` lay a `.STL` or
    `.STY` out as a continuous demo — every chord type and every section, end to
    end — so you can audition a style in any player or DAW. The very same file is
    a ready-to-play format B style: auditioning and installing are one step.
-5. Fully controlled via the MIDI keyboard; no computer keyboard required.
-6. \* The file `sra_init.hex` in the SRA directory can store MIDI messages for device initialization at startup.
+8. Fully controlled via the MIDI keyboard; no computer keyboard required.
+9. \* The file `sra_init.hex` in the SRA directory can store MIDI messages for device initialization at startup.
 
 ---
 
@@ -46,7 +49,7 @@ All source code in this project is licensed under the **AGPLv3**
 | Key | Parameter | Description |
 |-----|-----------|-------------|
 | `[W][X]` | MIDI Channel | The channel your keyboard transmits on |
-| `[O]` | CTRL Offset | Shifts the command key zone. Values: `{-1, 0, +1}` — use `+1` for 76-key, `-1` for 49-key |
+| `[O]` | CTRL Offset | Shifts the command key zone. Values: `{-2, -1, 0, +1, +2}` — use `+1` for 88-key, `+2` to keep the full keyboard playable without command keys; for <61 keys, use `-1` (49-key) or `-2` (37-key) |
 
 ---
 
@@ -93,6 +96,29 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 
 ---
 
+## New in 4.20
+
+- **Full 18-section switching, Break & format-agnostic fallback.** Added full
+  `Intro A–D`, `Main A–D`, `Fill-In A–D`, and `Break` commands with unified
+  `session_bars > 0` fallback (`MainC→MainA`, `MainD→MainB`, `FillC→FillA`,
+  `FillD→FillB`, `Intro/Ending D→C→B→A`) and `SRA_CMD_TOGGLE_FILL_SWITCH`.
+- **Dedicated `MIDI CTRL` second input device.** Added `[R/V] MIDI CTRL`
+  (optional, default `none`), `sracore_midi_ctrl_in()`, and separate
+  `CTRL_SRA_CMD_*` rules in `ctrl.cfg` (see `config/` presets).
+- **INI startup & true Linux headless mode.** Added `sra.ini` / `srawin.ini`
+  auto-start with `[F] SAVE & START`, 2-second interruptible countdown in
+  interactive mode, and terminal-free background execution (`Ctrl+C` /
+  `SIGTERM` exit) on Linux.
+- **`libsracore` 1.8 API enhancements.** Decoupled `sracore_init()` from
+  `style0.*` loading (two-step init + load), added `sracore_get_status()`
+  snapshot API, 16-channel `CC #123` All Notes Off in `sra_reset()`, and
+  beat-1 `on_beat` / `SRA_CMD_QUIT` seamless handoff protection (see
+  `doc/LIBSRACORE.md` / `doc/LIBSRACORE_C.md`).
+- **Expanded `CTRL Offset` range (`-2..+2`) & Windows layout fix.** Supports
+  37/49/61/88-key layouts and `AdjustWindowRectEx` sizing on Windows.
+
+---
+
 ## New in 4.13
 
 - **Resolution-scaled chord detection.** Chord scanning now scales with the
@@ -122,8 +148,10 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
   `sracore_set_tempo()`, and `ctrl.cfg` (`MIDIIN_SRA_CMD_*`) to bind external
   MIDI IN NoteOn/NoteOff/CC events (including value-matched CC and `SET_TEMPO`
   via CC×2) to engine commands without emitting the trigger note.
-- **In-memory style loading.** Added `sracore_load_style_memory()` to load
-  `.mid`, `.stl`, or `.sty`/`.prs` streams directly from memory.
+- **Two-step init & in-memory style loading.** `sracore_init()` now initializes
+  engine state without requiring `style0.*` on disk; callers then load a
+  style via `sracore_load_style()` or `sracore_load_style_memory()` (`.mid`,
+  `.stl`, or `.sty`/`.prs` streams directly from memory).
 - **MIDI output deduplication & GCV filtering.** Filters redundant Program
   Change, Pitch Bend, Control Change, and Note Off messages, and strips
   internal GCV CC (`CC 110`) before sending to the MIDI OUT device.
@@ -342,18 +370,11 @@ Hold Shift (`C8`) and press `C#7` to increase tempo, or `Eb7` to decrease it. Ea
 
 ---
 
-## Project Plans and Goals
+## Project Scope & Direction
 
-- Development focus will remain on evolving and extending **libsracore**'s core functionality and flexibility. UI and interface work (e.g. adding support for Qt, SDL, JACK, etc.) is out of scope for this project.
-- If you wish to improve or adapt the UI or interface, please **fork** this project.
-- As libsracore evolves, breaking changes to the opaque pointer API, callbacks, MIDI file format, and related interfaces may occur in future versions.
-
-**Near-term goals**
-
-1. Computer-keyboard control, and support for external MIDI controllers.
-2. Full support for all four Intro / Main / Fill In / Ending variations. Style
-   loading is already in place for all of them — only the switching controls are
-   missing.
+- The **libsracore** API and control architecture are now mature and well-defined (see `doc/LIBSRACORE.md` and `doc/LIBSRACORE_C.md`). With its platform-independent design and compact footprint, the core engine also has strong potential for porting to embedded systems (such as ESP32-S3 with 2MB/4MB PSRAM). You are welcome to **fork** this project to build a GUI or port it to other platforms.
+- Development focus will remain on the **libsracore** core engine rather than desktop UI frameworks (such as Qt, SDL, or JACK). If you wish to build or customize a UI or frontend, please **fork** this project.
+- Community contributions of `ctrl.cfg` presets for different MIDI keyboards and controllers are warmly welcomed (see the blank template at `build/config/_blank.cfg`) so users can share and reuse ready-made mappings.
 
 ---
 

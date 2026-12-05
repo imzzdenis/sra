@@ -258,7 +258,6 @@ void sra_check_key_off(SraCore *sra) {
 /* ------------------------------------------------------------------ */
 
 void sra_make_chord(SraCore *sra) {
-    SRABYTE *k = sra->key_on[0]; /* shorthand for key_on[][0] */
     if (!sra->chord_change) return;
 
 #define K(i) sra->key_on[i][0]

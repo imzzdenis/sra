@@ -53,12 +53,12 @@ static void cb_error(SraCore *sra, int code, void *userdata) {
     MessageBox(0, msg, "SRA Error", MB_OK | MB_ICONERROR);
 }
 
-/* Function mode + Shift on the keyboard: orderly shutdown.  Called from
-   the MIDI-IN callback thread, so post to the window instead of calling
-   PostQuitMessage(), which only works on the message-loop thread. */
+/* Function mode + Shift on the keyboard (or SRA_CMD_QUIT): flush any
+   pending NoteOffs and post WM_CLOSE to the window. */
 static void cb_quit(SraCore *sra, void *userdata) {
     SraEngine *eng = (SraEngine *)userdata;
     (void)sra;
+    if (eng) midi_out_flush(eng);
     PostMessage(eng->hwnd, WM_CLOSE, 0, 0);
 }
 
@@ -67,9 +67,12 @@ static void cb_quit(SraCore *sra, void *userdata) {
 /* ------------------------------------------------------------------ */
 
 void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
-    eng->midi = midi;
-    eng->hwnd = (HWND)platform_ctx;
-    eng->sra  = sracore_create();
+    eng->midi            = midi;
+    eng->hwnd            = (HWND)platform_ctx;
+    eng->sra             = sracore_create();
+    eng->engine_thread_h = NULL;
+    eng->stop_requested  = 0;
+    eng->threads_started = 0;
     if (!eng->sra) {
         MessageBox(0, "Out of memory", "SRA", MB_OK | MB_ICONERROR);
         exit(1);
@@ -96,14 +99,32 @@ int engine_start(SraEngine *eng, int key_ch, int offset) {
     sracore_set_channel(eng->sra, key_ch, offset);
     if ((err = sracore_init(eng->sra)) != 0)
         return err;   /* no thread started; caller reports and exits */
+    if (!sracore_load_style(eng->sra, 0))
+        return sracore_last_error(eng->sra) ? sracore_last_error(eng->sra) : 1;
 
     SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
-    if (!CreateThread(NULL, 0, engine_thread, eng, 0, &eng->engine_tid))
+    eng->engine_thread_h = CreateThread(NULL, 0, engine_thread, eng, 0, &eng->engine_tid);
+    if (!eng->engine_thread_h)
         return 999;   /* thread creation failed */
+    eng->threads_started = 1;
     return 0;
 }
 
 void engine_destroy(SraEngine *eng) {
+    if (!eng) return;
+    if (eng->threads_started) {
+        eng->stop_requested = 1;
+        if (eng->engine_thread_h) {
+            WaitForSingleObject(eng->engine_thread_h, 1000);
+            CloseHandle(eng->engine_thread_h);
+            eng->engine_thread_h = NULL;
+        }
+        eng->threads_started = 0;
+        if (eng->sra) {
+            sracore_command(eng->sra, SRA_CMD_STOP);
+            midi_out_flush(eng);
+        }
+    }
     sracore_destroy(eng->sra);
     eng->sra = NULL;
     DeleteCriticalSection(&eng->cs);
@@ -119,7 +140,7 @@ DWORD WINAPI engine_thread(LPVOID param) {
 
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 
-    while (1) {
+    while (!eng->stop_requested) {
         last_usec = sracore_get_now_usec(eng->sra);
 
         EnterCriticalSection(&eng->cs);

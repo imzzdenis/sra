@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.7"
+#define SRACORE_VERSION "1.8"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -49,11 +49,9 @@
    places that need to agree with it.
 
    MAXBEATS is the largest beats-per-bar value accepted.  Format A's own
-   file format only ever used {2,3,4,6}, but that is a convention of
-   that format, not an engine limit - `beat` is used only to subdivide a
-   bar (see sracore_engine.c's fadeout window and sra_set_clock()), and
-   both work for any value.  Raised to 18 so odd meters that really
-   occur in the corpus (9/8, 7/8, 5/8, 7/16, 18/4 ...) can load. */
+   file format only ever used {2,3,4,6}, but `beat` is used only to
+   subdivide a bar (see fadeout window and sra_set_clock()), so raised
+   to 18 to support odd meters (9/8, 7/8, 5/8, 7/16, 18/4, etc.). */
 #define MAXKIND    3
 #define MAXSESSION 18
 #define MAXBARS    24
@@ -157,9 +155,8 @@ typedef enum {
 
    SRA format B: the output of `stl2mid --sra 2` / `sty2mid --sra 2`.
    It carries an explicit Sequencer-Specific meta event at tick 0,
-   payload ASCII "SRA" + 21 big-endian 16-bit values.  Its signature
-   is far stronger than format A's two-byte marker, so it is tested
-   first.                                                              */
+   payload ASCII "SRA" + 21 big-endian 16-bit values.  Its signature is
+   far stronger than format A's two-byte marker, so it is tested first. */
 typedef enum {
     SRA_FMT_UNKNOWN = 0,
     SRA_FMT_A,
@@ -310,7 +307,7 @@ struct SraCore {
     SRABYTE mbass_vf, acc_vf, acc_bass_vf, drum_vf;
 
     /* Transport / arrangement flags */
-    SRABYTE clock_f, var_f, sync_f, start_f, fill_f;
+    SRABYTE clock_f, var_f, sync_f, start_f, fill_f, fill_switch;
     SRABYTE ief, ief2, shift_f, mode, func;
     int     fadeout_f;
 
@@ -338,6 +335,7 @@ struct SraCore {
     char    style_name[16];
     SRABYTE session_bars[MAXSESSION];   /* bars per physical slot (0 = absent) */
     SRABYTE session_map[6];             /* logical session 0..5 -> slot 0..17 */
+    int     pending_main_slot;          /* -1 = none, 0..17 = apply at next bar */
     SRABYTE sty_session_init[MAXKIND][MAXSESSION][MAXBARS][16][3];
     SRABYTE sty_session_note[MAXKIND][MAXSESSION][MAXBARS][MAXVOICE / 2][3];
     char    chord_name[12];
@@ -360,14 +358,16 @@ struct SraCore {
     /* Style rollback (NULL if the snapshot could not be allocated) */
     SraStyleBackup *backup;
     int             backup_valid;   /* a loaded style is held in *backup */
+    int             style_loaded;   /* 1 once a valid style has been loaded */
 
-    /* External MIDI-IN command mappings loaded from ctrl.cfg */
-    struct {
+    /* External MIDI-IN / MIDI-CTRL command mappings loaded from ctrl.cfg */
+    struct SraMidiCmdRule {
         SRABYTE type;     /* 0=none, 1=NoteOn, 2=NoteOff, 3=CC */
         SRABYTE channel;  /* 0..15 (Ch1..Ch16) */
         SRABYTE number;   /* 0..127 (note pitch or CC number) */
         int     cc_value; /* -1 = any value (capture data2), 0..127 = exact match */
-    } midiin_cmds[SRA_CMD_COUNT];
+    } midiin_cmds[SRA_CMD_COUNT],
+      ctrl_cmds[SRA_CMD_COUNT];
     SRABYTE midiin_cc_val[SRA_CMD_COUNT]; /* CC value (0..127) per cmd */
     SRABYTE last_midiin_cc_val;           /* most recent matched CC value */
     int     cmd_tempo_arg;                /* target BPM for SRA_CMD_SET_TEMPO */
@@ -450,5 +450,7 @@ const char *sra_command_name(SraCommand cmd);
 int  sra_load_ctrl_cfg(SraCore *sra, const char *path);
 int  sra_check_midiin_cmd(SraCore *sra, SRABYTE raw_status,
                           SRABYTE data1, SRABYTE data2);
+int  sra_check_ctrl_cmd(SraCore *sra, SRABYTE raw_status,
+                        SRABYTE data1, SRABYTE data2);
 
 #endif /* SRACORE_PRIVATE_H */
