@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.21***
+***Software-based Real-time Arranger Version 4.22***
 ............................12-06-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -80,6 +80,16 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.22版新增功能:
+    (1)修正 .STY/.PRS Main/Fill 區段無 CASM 條目伴奏軌未轉調誤鳴問題
+       (sty2mid / .STY, libsracore 1.9): 依 Yamaha CASM 規範, Main/Fill
+       中未列入 CASM Ctab/Ctb2 的非鼓組伴奏軌改為靜音(保留 Intro/Ending
+       與鼓組音軌).
+    (2)強化 sty2mid --gcv 與 stl2mid --gcv 報表: sty2mid --gcv 新增顯示
+       (SFF1)/(SFF2), 改以 Root/Chord/Mute (Mm7) 取代 HiKey/NoteLo/NoteHi,
+       並於無 CASM 列標示原軌音符數與靜音/放行狀態; 兩者尾註同步更新為完整
+       18 區段載入說明.
 
 4.21版新增功能:
     (1)三段式 GCV (CC 110) 與換和弦「同音保留」機制(libsracore 1.9):

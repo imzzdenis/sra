@@ -1,4 +1,4 @@
-# Software-based Real-time Arranger — Version 4.21
+# Software-based Real-time Arranger — Version 4.22
 
 **12-06-2026 · ZZ-Denis @ NazoMusic**
 
@@ -94,6 +94,21 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.22
+
+- **Mute un-CASM'd accompaniment tracks in `.STY`/`.PRS` `Main`/`Fill` sections
+  (`sty2mid` / `.STY`, `libsracore` 1.9).** Per the Yamaha `CASM` spec,
+  non-drum accompaniment channels in `Main`/`Fill` with no `Ctab`/`Ctb2` entry
+  are now muted instead of playing untransposed raw notes (`Intro`/`Ending`
+  and drum channels remain unchanged).
+- **Enhanced `sty2mid --gcv` & `stl2mid --gcv` diagnostics.** `sty2mid --gcv`
+  now prints `(SFF1)`/`(SFF2)` in the header, replaces `HiKey`/`NoteLo`/`NoteHi`
+  with `Root`/`Chord`/`Mute (Mm7)` for chord-mismatch debugging, and reports
+  raw note counts on CASM-absent rows; both `--gcv` footnotes now reflect full
+  18-section loading.
 
 ---
 

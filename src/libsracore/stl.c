@@ -2929,9 +2929,10 @@ stl_status_t stl_write_gcv_report(const stl_file_t *stl,
         fputs(on && !off ? "全部 On\n" : (off && !on ? "全部 Off\n" : "逐區段不同\n"), f);
     }
 
-    fputs("\n註：SRA 引擎只載入 18 區段中的「第 2 組」(IntroB / MainC / FillInC /\n", f);
-    fputs("    MainD / FillInD / EndingB)。若上表為「逐區段不同」，實際播放時的\n", f);
-    fputs("    行為取決於第 2 組那幾段自己的 GCV，不是整個檔案的多數決。\n", f);
+    fputs("\n註：SRA 引擎會完整載入全部 18 區段（預設優先使用第 2 組 IntroB / MainC /\n", f);
+    fputs("    FillInC / MainD / FillInD / EndingB，並可即時切換至其他區段）。若上表為\n", f);
+    fputs("    「逐區段不同」，實際播放時的行為取決於當下正在播放區段各自的 GCV，\n", f);
+    fputs("    不是整個檔案的多數決。\n", f);
 
     if (ferror(f)) { fclose(f); return STL_ERR_IO; }
     return fclose(f) == 0 ? STL_OK : STL_ERR_IO;

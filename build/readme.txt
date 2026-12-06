@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.21***
+***Software-based Real-time Arranger Version 4.22***
 ............................12-06-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -92,6 +92,16 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.22:
+    (1) Mute un-CASM'd accompaniment tracks in .STY/.PRS Main/Fill sections
+        (sty2mid / .STY, libsracore 1.9): non-drum accompaniment channels in
+        Main/Fill without a CASM Ctab/Ctb2 entry are muted instead of playing
+        untransposed raw notes (Intro/Ending and drum tracks preserved).
+    (2) Enhanced sty2mid --gcv & stl2mid --gcv reports: sty2mid --gcv now
+        shows (SFF1)/(SFF2), replaces HiKey/NoteLo/NoteHi with Root/Chord/
+        Mute (Mm7), and reports raw note counts on CASM-absent rows; both
+        --gcv footnotes now reflect full 18-section loading.
 
 New in Version 4.21:
     (1) Three-state GCV (CC 110) with common-tone hold on chord changes

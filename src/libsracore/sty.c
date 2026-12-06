@@ -841,11 +841,15 @@ static uint8_t sty_filter_guitar_note(uint8_t source_note, sty_filter_chord_t ta
    SRA1_INCLUDE_GCV_PER_BAR/sra1_push_gcv() per-bar mechanism. */
 static sty_filter_result_t sty_filter_note(const sty_casm_entry_t *casm,
                                             sty_filter_chord_t target,
-                                            uint8_t source_note) {
+                                            uint8_t source_note,
+                                            int mute_if_no_casm) {
     sty_filter_result_t out;
     out.play = 1;
     out.note = source_note;
-    if (!casm || !casm->present) return out;
+    if (!casm || !casm->present) {
+        if (mute_if_no_casm) out.play = 0;
+        return out;
+    }
 
     /* STEP 1: decide whether to play at all. */
     {
@@ -1004,6 +1008,7 @@ static int copy_range(const smf_track_t *src, uint32_t range_start, uint32_t ran
                        int convert_manual, int drop_sub_rhythm, chan_events_t chans[16],
                        smf_track_t *meta_track, uint32_t *meta_prev_tick,
                        const sty_casm_entry_t *casm_row, sty_filter_chord_t target_chord,
+                       int mute_missing_casm,
                        unsigned char note_open[][128], int close_at_end) {
     uint32_t abs_tick = 0;
     uint32_t i;
@@ -1027,7 +1032,9 @@ static int copy_range(const smf_track_t *src, uint32_t range_start, uint32_t ran
                 if (!convert_manual && canon < 8) continue;
                 if (drop_sub_rhythm && canon == 8) continue;
                 if (casm_row && (hi == 0x90 || hi == 0x80)) {
-                    sty_filter_result_t fr = sty_filter_note(&casm_row[ch], target_chord, e->data[0]);
+                    int is_drum = (canon == 8 || canon == 9);
+                    sty_filter_result_t fr = sty_filter_note(&casm_row[ch], target_chord, e->data[0],
+                                                             mute_missing_casm && !is_drum);
                     if (!fr.play) continue;
                     out_data0 = fr.note;
                 }
@@ -1266,7 +1273,7 @@ static smf_t *sty_build_header(const sty_file_t *sty, smf_status_t *out_status,
         memset(note_open, 0, sizeof(note_open));
         if (copy_range(sty->midi->tracks[0], 0, sty->setup_end_tick, 0, setup_remap,
                        sty->channel_remap[0], convert_manual, final_remap && !CONVERT_SUB_RHYTHM_EVENTS,
-                       chans, meta_track, meta_prev_tick, NULL, STY_FILTER_CHORD_MAJOR,
+                       chans, meta_track, meta_prev_tick, NULL, STY_FILTER_CHORD_MAJOR, 0,
                        note_open, 1)) {
             status = SMF_ERR_MEMORY; goto fail;
         }
@@ -1342,7 +1349,7 @@ static smf_status_t sty_emit_order(const sty_file_t *sty, const sty_section_t *o
             memset(note_open, 0, sizeof(note_open));
             if (copy_range(src, r->start_tick, r->end_tick, *current_tick, sty->channel_remap[idx],
                            sty->channel_remap[idx], 1, 0, chans, meta_track, meta_prev_tick,
-                           NULL, STY_FILTER_CHORD_MAJOR, note_open, 1)) {
+                           NULL, STY_FILTER_CHORD_MAJOR, 0, note_open, 1)) {
                 return SMF_ERR_MEMORY;
             }
         }
@@ -2019,6 +2026,7 @@ static smf_status_t sty_emit_order_filled(const sty_file_t *sty, const sty_secti
                                CONVERT_MANUAL_CHANNEL_EVENTS, !CONVERT_SUB_RHYTHM_EVENTS,
                                chans, meta_track, meta_prev_tick,
                                sty->casm[idx], target_chord,
+                               (idx >= STY_SEC_FILL_AA && idx <= STY_SEC_FILL_BA),
                                note_open, b == num_bars - 1)) {
                     free(cells);
                     return SMF_ERR_MEMORY;
@@ -2333,6 +2341,26 @@ static void gcv_rule(FILE *f, char ch, int n) {
     fputc('\n', f);
 }
 
+static const char *gcv_root_name(uint8_t root) {
+    static const char *const ROOTS[12] = {
+        "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"
+    };
+    return (root < 12) ? ROOTS[root] : "?";
+}
+
+static const char *gcv_chord_name(uint8_t c) {
+    static const char *const CHORDS[35] = {
+        "Maj",      "Maj6",     "Maj7",     "Maj7#11",  "Maj(9)",
+        "Maj7(9)",  "Maj6(9)",  "aug",      "min",      "min6",
+        "min7",     "min7b5",   "min(9)",   "min7(9)",  "min7(11)",
+        "minMaj7",  "minMaj7(9)","dim",     "dim7",     "7th",
+        "7sus4",    "7b5",      "7(9)",     "7#11",     "7(13)",
+        "7(b9)",    "7(b13)",   "7(#9)",    "Maj7aug",  "7aug",
+        "1+8",      "1+5",      "sus4",     "1+2+5",    "cancel"
+    };
+    return (c < 35) ? CHORDS[c] : "?";
+}
+
 static const char *gcv_rtr_meaning(unsigned rtr) {
     switch (rtr) {
         case 0: return "Stop";
@@ -2352,34 +2380,62 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
        STY_SRA1_FINAL_CHANNEL above for how a source channel reaches
        them. */
     static const uint8_t ACC_CH[6] = { 4, 5, 6, 7, 11, 12 };
+    int raw_notes[STY_SEC_COUNT][16];
     FILE *f;
     size_t pi;
 
     if (!sty || !out_path) return STY_ERR_ARG;
     if (!(f = fopen(out_path, "wb"))) return STY_ERR_IO;
 
+    memset(raw_notes, 0, sizeof(raw_notes));
+    if (sty->midi && sty->midi->ntrks > 0) {
+        const smf_track_t *tr = sty->midi->tracks[0];
+        uint32_t abs_t = 0, ti;
+        for (ti = 0; ti < tr->count; ti++) {
+            const smf_event_t *ev = &tr->events[ti];
+            abs_t += ev->delta_time;
+            if (ev->kind != SMF_EVENT_MIDI ||
+                (ev->status & 0xF0) != 0x90 || ev->data[1] == 0) continue;
+            {
+                int ch = ev->status & 0x0F;
+                int sidx;
+                for (sidx = 0; sidx < STY_SEC_COUNT; sidx++) {
+                    const sty_section_range_t *sr = &sty->sections[sidx];
+                    if (sr->present && abs_t >= sr->start_tick && abs_t < sr->end_tick) {
+                        uint8_t canon = (uint8_t)(sty->channel_remap[sidx][ch] & 0x0F);
+                        uint8_t fin = (uint8_t)(STY_SRA1_FINAL_CHANNEL[canon] & 0x0F);
+                        raw_notes[sidx][fin]++;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     fputs("SRA GCV 明細 — 含完整原始來源值\n", f);
-    gcv_rule(f, '=', 78);
+    gcv_rule(f, '=', 88);
     fprintf(f, "風格     : %s\n", sty->style_name);
     if (source_name) fprintf(f, "來源     : %s\n", source_name);
     if (mid_name)    fprintf(f, "轉換結果 : %s\n", mid_name);
-    fputs("格式     : Yamaha .STY / .PRS\n\n", f);
+    fprintf(f, "格式     : Yamaha .STY / .PRS (%s)\n\n", sty->is_sff2 ? "SFF2" : "SFF1");
     fputs("GCV 來源值 : CASM Ctab/Ctb2 的 mid range 欄位（完整未處理）。\n", f);
-    fputs("             轉換器六個欄位只用 RTR 一個決定 GCV：\n", f);
+    fputs("             RTR 決定 GCV：\n", f);
     fputs("                 rtr == 0x01/0x02 (Pitch shift)   -> Hold (CC110=64)\n", f);
     fputs("                 rtr == 0x03/0x04 (Retrigger)     -> Retrig (CC110=127)\n", f);
     fputs("                 其他 (0x00 Stop 或無 CASM)      -> Off (CC110=0)\n", f);
+    fputs("             Root / Chord 為來源和弦根音與類型；Mute 為 Maj/min/7th 啟用狀態\n", f);
+    fputs("             (M/m/7 表示有聲，'-' 表示該和弦下靜音)。\n", f);
     fputs("             src 欄是 CASM 的來源 channel；輸出 channel 由 CASM 的\n", f);
     fputs("             channel_remap 再與 SRA 的固定對應表合成而得。\n", f);
     fputs("GCV On     = 引擎視該 channel 為 sustained tones（持續型音色）。"
           "僅 format B 生效。\n\n", f);
 
     fputs("逐區段明細\n", f);
-    gcv_rule(f, '-', 78);
+    gcv_rule(f, '-', 88);
     gcv_pad(f, "部位", 7);   gcv_pad(f, "ch", 5);    gcv_pad(f, "style part", 19);
-    gcv_pad(f, "src", 5);    gcv_pad(f, "RTR", 6);   gcv_pad(f, "NTR", 6);
-    gcv_pad(f, "NTT", 6);    gcv_pad(f, "HiKey", 7); gcv_pad(f, "NoteLo", 8);
-    gcv_pad(f, "NoteHi", 8); gcv_pad(f, "GCV", 5);
+    gcv_pad(f, "src", 5);    gcv_pad(f, "Root", 6);  gcv_pad(f, "Chord", 11);
+    gcv_pad(f, "Mute", 6);   gcv_pad(f, "NTR", 6);   gcv_pad(f, "NTT", 6);
+    gcv_pad(f, "RTR", 6);    gcv_pad(f, "GCV", 5);
     fputs("RTR 意義\n", f);
 
     for (pi = 0; pi < 6; pi++) {
@@ -2398,6 +2454,7 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
                 const sty_section_range_t *r = &sty->sections[idx];
                 int c;
                 if (!r->present || r->end_tick <= r->start_tick) continue;
+                if (raw_notes[idx][outch] > 0) { any = 1; break; }
                 for (c = 0; c < 16; c++) {
                     uint8_t canon = (uint8_t)(sty->channel_remap[idx][c] & 0x0F);
                     if ((STY_SRA1_FINAL_CHANNEL[canon] & 0x0F) == outch &&
@@ -2442,22 +2499,36 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
             snprintf(buf, sizeof(buf), "%u", (unsigned)outch); gcv_pad(f, buf, 5);
             gcv_pad(f, sty_section_name((sty_section_t)idx), 19);
             if (!e || !e->present) {
+                int rnotes = raw_notes[idx][outch];
                 gcv_pad(f, "-", 5);
-                gcv_pad(f, "--", 6); gcv_pad(f, "--", 6); gcv_pad(f, "--", 6);
-                gcv_pad(f, "--", 7); gcv_pad(f, "--", 8); gcv_pad(f, "--", 8);
+                gcv_pad(f, "--", 6); gcv_pad(f, "--", 11); gcv_pad(f, "---", 6);
+                gcv_pad(f, "--", 6); gcv_pad(f, "--", 6);  gcv_pad(f, "--", 6);
                 gcv_pad(f, "Off", 5);
-                fputs("（無 CASM 對應）\n", f);
+                if (rnotes > 0) {
+                    int is_mf = (idx >= STY_SEC_FILL_AA && idx <= STY_SEC_FILL_BA);
+                    fprintf(f, "（無 CASM 對應；原軌 %d 音%s）\n",
+                            rnotes, is_mf ? "已靜音" : "原音放行");
+                } else {
+                    fputs("（無 CASM 對應；無音符）\n", f);
+                }
                 continue;
             }
-            snprintf(buf, sizeof(buf), "%d", src);                      gcv_pad(f, buf, 5);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.rtr);       gcv_pad(f, buf, 6);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntr);       gcv_pad(f, buf, 6);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntt);       gcv_pad(f, buf, 6);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.high_key);  gcv_pad(f, buf, 7);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.note_low_limit);  gcv_pad(f, buf, 8);
-            snprintf(buf, sizeof(buf), "%02X", e->range_mid.note_high_limit); gcv_pad(f, buf, 8);
-            gcv_pad(f, (on == 1) ? "Hold" : (on == 2) ? "Retr" : "Off", 5);
-            fprintf(f, "%s\n", gcv_rtr_meaning(e->range_mid.rtr));
+            {
+                char mute_s[4];
+                mute_s[0] = sty_filter_chord_audible(e, STY_FILTER_CHORD_MAJOR) ? 'M' : '-';
+                mute_s[1] = sty_filter_chord_audible(e, STY_FILTER_CHORD_MINOR) ? 'm' : '-';
+                mute_s[2] = sty_filter_chord_audible(e, STY_FILTER_CHORD_7TH)   ? '7' : '-';
+                mute_s[3] = '\0';
+                snprintf(buf, sizeof(buf), "%d", src);                     gcv_pad(f, buf, 5);
+                gcv_pad(f, gcv_root_name(e->source_root), 6);
+                gcv_pad(f, gcv_chord_name(e->source_chord_type), 11);
+                gcv_pad(f, mute_s, 6);
+                snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntr);      gcv_pad(f, buf, 6);
+                snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntt);      gcv_pad(f, buf, 6);
+                snprintf(buf, sizeof(buf), "%02X", e->range_mid.rtr);      gcv_pad(f, buf, 6);
+                gcv_pad(f, (on == 1) ? "Hold" : (on == 2) ? "Retr" : "Off", 5);
+                fprintf(f, "%s\n", gcv_rtr_meaning(e->range_mid.rtr));
+            }
         }
         if (seen == 0) {
             gcv_pad(f, pname, 7);
@@ -2516,9 +2587,10 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
         fputs(on && !off ? "全部 On\n" : (off && !on ? "全部 Off\n" : "逐區段不同\n"), f);
     }
 
-    fputs("\n註：SRA 引擎只載入 18 區段中的「第 2 組」(IntroB / MainC / FillInC /\n", f);
-    fputs("    MainD / FillInD / EndingB)。若上表為「逐區段不同」，實際播放時的\n", f);
-    fputs("    行為取決於第 2 組那幾段自己的 GCV，不是整個檔案的多數決。\n", f);
+    fputs("\n註：SRA 引擎會完整載入全部 18 區段（預設優先使用第 2 組 IntroB / MainC /\n", f);
+    fputs("    FillInC / MainD / FillInD / EndingB，並可即時切換至其他區段）。若上表為\n", f);
+    fputs("    「逐區段不同」，實際播放時的行為取決於當下正在播放區段各自的 GCV，\n", f);
+    fputs("    不是整個檔案的多數決。\n", f);
 
     if (ferror(f)) { fclose(f); return STY_ERR_IO; }
     return fclose(f) == 0 ? STY_OK : STY_ERR_IO;
