@@ -279,8 +279,16 @@ int sra_is_sustained(const SraCore *sra, SRABYTE status_or_channel) {
     if (ch != ACC1 && ch != ACC2 && ch != ACC3 &&
         ch != ACC4 && ch != ACC5 && ch != ACC6) return 0;
 
-    if (sra->style_format == SRA_FMT_B) return sra->gcv[ch] != 0;
-    return ch == ACC3 || ch == ACC4;
+    if (sra->style_format == SRA_FMT_B) return sra->gcv[ch] != SRA_GCV_OFF;
+    return ch == ACC3 || ch == ACC4 || ch == ACC5 || ch == ACC6;
+}
+
+int sra_is_hold_sustained(const SraCore *sra, SRABYTE status_or_channel) {
+    SRABYTE ch = (SRABYTE)(status_or_channel & 0x0f);
+    if (ch != ACC1 && ch != ACC2 && ch != ACC3 &&
+        ch != ACC4 && ch != ACC5 && ch != ACC6) return 0;
+    if (sra->style_format == SRA_FMT_B) return sra->gcv[ch] == SRA_GCV_HOLD;
+    return ch == ACC5 || ch == ACC6;
 }
 
 void sra_clear_session(SraCore *sra) {
@@ -317,7 +325,7 @@ void sra_make_session_note(SraCore *sra, long ind) {
        GCV at the bar head, ahead of that bar's notes, so by the time a
        note of that bar reaches the test below the state is current. */
     if ((last & 0xf0) == 0xb0 && sra->style_buf[ind - 1] == MIDI_CC_SRA_GCV) {
-        sra->gcv[ch] = (SRABYTE)(sra->style_buf[ind] >= 64);
+        sra->gcv[ch] = sra_decode_gcv(sra->style_buf[ind]);
         return;
     }
 

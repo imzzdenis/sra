@@ -1,7 +1,7 @@
 # Yamaha `.STY`/`.PRS` Style File Format — Reference
 
 Reference for this library's understanding of the Yamaha "Style File"
-format (`.sty`, and Roland's `.prs` variant, which uses the identical
+format (`.sty`, and its `.prs` Pro Style variant, which uses the identical
 container).
 
 This document covers the areas the library implements directly —
@@ -73,6 +73,18 @@ matching `stl_to_smf()`'s single fixed tempo for the whole file.
 carries exactly one Time Signature meta-event (`0xFF 0x58`), in the setup
 block, and it applies uniformly to every section. `sty_to_smf()` copies
 that one event verbatim to tick 0 of the output.
+
+## CASM `RTR` → SRA `GCV` (`CC 110`)
+
+In `CASM` (`Ctab` / `Ctb2` `range_mid`), the Retrigger Rule (`RTR`) defines how sustained notes behave on chord changes:
+
+| `RTR` | Meaning | `CC 110` (GCV) | Engine Behavior |
+|---|---|---|---|
+| `0x00` | Stop | `0` | Non-sustained (not retriggered) |
+| `0x01` | Pitch shift | `64` | Sustained, **hold common actual pitches** |
+| `0x02` | Pitch shift to root | `64` | Sustained, **hold common actual pitches** |
+| `0x03` | Retrigger | `127` | Sustained, **retrigger on chord change** |
+| `0x04` | Retrigger to root | `127` | Sustained, **retrigger on chord change** |
 
 ## Reference Implementation
 

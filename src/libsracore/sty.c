@@ -232,7 +232,14 @@
    keeps its own copy, like the MIDI_CC_* defines above. */
 #define MIDI_CC_SRA_GCV         110u
 #define MIDI_CC_SRA_GCV_OFF       0u
+#define MIDI_CC_SRA_GCV_HOLD     64u
 #define MIDI_CC_SRA_GCV_ON      127u
+
+static uint8_t sty_gcv_for_rtr(uint8_t rtr) {
+    if (rtr == 1 || rtr == 2) return (uint8_t)MIDI_CC_SRA_GCV_HOLD;
+    if (rtr == 3 || rtr == 4) return (uint8_t)MIDI_CC_SRA_GCV_ON;
+    return (uint8_t)MIDI_CC_SRA_GCV_OFF;
+}
 
 /* ==================================================================== */
 /* Small helpers                                                         */
@@ -1622,10 +1629,9 @@ static int sra1_push_expression_fill(chan_events_t *c, uint32_t tick, uint8_t ch
    on and off at the same tick on different channels (the RTR rule
    above is per output channel), so that was real data loss. A Control
    Change carries its channel in the status byte. */
-static int sra1_push_gcv(chan_events_t *c, uint32_t tick, uint8_t ch, int on) {
+static int sra1_push_gcv(chan_events_t *c, uint32_t tick, uint8_t ch, uint8_t val) {
     return chan_push(c, tick, (uint8_t)(0xB0 | ch),
-                     (uint8_t)MIDI_CC_SRA_GCV,
-                     (uint8_t)(on ? MIDI_CC_SRA_GCV_ON : MIDI_CC_SRA_GCV_OFF), 2);
+                     (uint8_t)MIDI_CC_SRA_GCV, val, 2);
 }
 
 /* Per (output channel, bar) snapshot within one section's own source
@@ -1985,15 +1991,14 @@ static smf_status_t sty_emit_order_filled(const sty_file_t *sty, const sty_secti
                         free(cells); return SMF_ERR_MEMORY;
                     }
                     if (SRA1_INCLUDE_GCV_PER_BAR) {
-                        int gcv_on = 0;
+                        uint8_t gcv_val = (uint8_t)MIDI_CC_SRA_GCV_OFF;
                         uint8_t src_ch = casm_src_for_output[c];
                         if (src_ch != 0xFF) {
                             const sty_casm_entry_t *e = &sty->casm[idx][src_ch];
-                            if (e->present &&
-                                (e->range_mid.rtr == 1 /* Pitch shift */ ||
-                                 e->range_mid.rtr == 2 /* Pitch shift to root */)) gcv_on = 1;
+                            if (e->present)
+                                gcv_val = sty_gcv_for_rtr(e->range_mid.rtr);
                         }
-                        if (sra1_push_gcv(&chans[c], bar_tick, (uint8_t)c, gcv_on)) {
+                        if (sra1_push_gcv(&chans[c], bar_tick, (uint8_t)c, gcv_val)) {
                             free(cells); return SMF_ERR_MEMORY;
                         }
                     }
@@ -2361,7 +2366,9 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
     fputs("格式     : Yamaha .STY / .PRS\n\n", f);
     fputs("GCV 來源值 : CASM Ctab/Ctb2 的 mid range 欄位（完整未處理）。\n", f);
     fputs("             轉換器六個欄位只用 RTR 一個決定 GCV：\n", f);
-    fputs("                 gcv_on = (rtr == 0x01 Pitch shift 或 0x02 Pitch shift to root)\n", f);
+    fputs("                 rtr == 0x01/0x02 (Pitch shift)   -> Hold (CC110=64)\n", f);
+    fputs("                 rtr == 0x03/0x04 (Retrigger)     -> Retrig (CC110=127)\n", f);
+    fputs("                 其他 (0x00 Stop 或無 CASM)      -> Off (CC110=0)\n", f);
     fputs("             src 欄是 CASM 的來源 channel；輸出 channel 由 CASM 的\n", f);
     fputs("             channel_remap 再與 SRA 的固定對應表合成而得。\n", f);
     fputs("GCV On     = 引擎視該 channel 為 sustained tones（持續型音色）。"
@@ -2424,8 +2431,11 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
                 if ((STY_SRA1_FINAL_CHANNEL[canon] & 0x0F) == outch) src = c;
             }
             if (src >= 0) e = &sty->casm[idx][src];
-            if (e && e->present &&
-                (e->range_mid.rtr == 1 || e->range_mid.rtr == 2)) on = 1;
+            if (e && e->present) {
+                uint8_t gv = sty_gcv_for_rtr(e->range_mid.rtr);
+                on = (gv == (uint8_t)MIDI_CC_SRA_GCV_HOLD) ? 1 :
+                     (gv == (uint8_t)MIDI_CC_SRA_GCV_ON)   ? 2 : 0;
+            }
 
             seen++;
             gcv_pad(f, pname, 7);
@@ -2446,7 +2456,7 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
             snprintf(buf, sizeof(buf), "%02X", e->range_mid.high_key);  gcv_pad(f, buf, 7);
             snprintf(buf, sizeof(buf), "%02X", e->range_mid.note_low_limit);  gcv_pad(f, buf, 8);
             snprintf(buf, sizeof(buf), "%02X", e->range_mid.note_high_limit); gcv_pad(f, buf, 8);
-            gcv_pad(f, on ? "On" : "Off", 5);
+            gcv_pad(f, (on == 1) ? "Hold" : (on == 2) ? "Retr" : "Off", 5);
             fprintf(f, "%s\n", gcv_rtr_meaning(e->range_mid.rtr));
         }
         if (seen == 0) {
@@ -2476,8 +2486,8 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
                 if ((STY_SRA1_FINAL_CHANNEL[canon] & 0x0F) == outch) src = c;
             }
             if (src >= 0 && sty->casm[idx][src].present &&
-                (sty->casm[idx][src].range_mid.rtr == 1 ||
-                 sty->casm[idx][src].range_mid.rtr == 2)) on++;
+                sty_gcv_for_rtr(sty->casm[idx][src].range_mid.rtr) !=
+                    (uint8_t)MIDI_CC_SRA_GCV_OFF) on++;
             else off++;
         }
         gcv_pad(f, pname, 7);

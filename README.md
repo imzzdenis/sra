@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.20
+# Software-based Real-time Arranger — Version 4.21
 
-**12-05-2026 · ZZ-Denis @ NazoMusic**
+**12-06-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -31,7 +31,8 @@ All source code in this project is licensed under the **AGPLv3**
    can also be user-created as **SMF (MIDI Format 0)**, in either of SRA's two
    layouts: **format A** is the original `styleN.mid` design, whose five
    parameters (tempo, beat, IL, ML, EL) ride on Note On velocities and whose
-   sustained-tone parts are fixed to Acc3/Acc4; **format B** is self-describing —
+   sustained-tone parts are fixed to Acc3/Acc4 (retrigger) and Acc5/Acc6
+   (hold common pitches); **format B** is self-describing —
    an explicit header carries the real BPM, the time signature's denominator and
    all 18 section lengths, and each part declares for itself whether it is a
    sustained tone. *(SMF Format 1 is not supported.)*
@@ -93,6 +94,27 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.21
+
+- **Three-state GCV (`CC 110`) with common-tone hold on chord changes
+  (`libsracore` 1.9).** `CC 110` now supports `0..42` (non-sustained),
+  `43..84` (**hold matching actual MIDI pitches** without cutting them off),
+  and `85..127` (**retrigger** all sustained notes).
+- **Yamaha `.STY`/`.PRS` `RTR` → 3-state GCV mapping (`sty2mid` / `.STY`).**
+  CASM `RTR` `0x01`/`0x02` (`Pitch shift`) now emit `CC 110 = 64` (hold),
+  `0x03`/`0x04` (`Retrigger`) emit `CC 110 = 127` (retrigger), and `0x00`
+  (`Stop`) emits `0`, with updated `sty2mid --gcv` reporting.
+- **Format A `Acc5`/`Acc6` sustained-tone hold & `stl2mid` transition macro.**
+  In Format A, `Acc3`/`Acc4` remain retrigger while `Acc5`/`Acc6` are now
+  sustained with common-pitch hold; `stl.c` adds `STL_SUSTAIN_TRANSITION_MODE`
+  (default retrigger `127`, configurable to hold `64`) and updates `stl2mid --gcv`.
+- **Fix premature playback stop at `0xFF` end-of-buffer sentinel (`libsracore` 1.9).**
+  `sra_dump_sty()` and `sra_count_note()` no longer trigger Stop when hitting the
+  `0xFF` sentinel in a final segment shorter than `t_time` (such as 7th-chord
+  `Break`), allowing `sra_step()` to finish the bar and transition back to `Main`.
 
 ---
 
@@ -287,8 +309,10 @@ Chord C7 : Intro → Original×ML → Original-to-Variation fill
 ```
 
 - Each style bar must begin with initialization commands (e.g. MIDI PATCH / BANK settings).
-- **Acc3 and Acc4 are the sustained-tone parts** (e.g. Strings): their notes are
-  carried across the bar line and re-voiced to the new chord. This is fixed in
+- **Acc3–Acc6 are the sustained-tone parts** (e.g. Strings / Pads): their
+  notes are carried across the bar line and re-voiced to the new chord —
+  **Acc3/Acc4** retrigger all notes on chord change, while **Acc5/Acc6**
+  hold matching actual pitches without cutting them off. This is fixed in
   format A — the layout has no way to say otherwise.
 
 ---
@@ -311,7 +335,7 @@ Format B carries a per-channel **GCV** (General Chord Voicing) marker. A channel
 whose GCV is **on** is treated as sustained tones; a channel whose GCV is **off**
 is not. `stl2mid` derives this from the source `.STL` track's ACV data,
 `sty2mid` from the CASM Retrigger Rule — so the arranger follows what the style
-author actually declared instead of assuming the sustained parts sit on Acc3/Acc4.
+author actually declared instead of assuming the sustained parts sit on Acc3–Acc6.
 
 Only the six accompaniment parts Acc1–Acc6 take part; a GCV marker on
 Acc.Bass, Drum or SubDrum is ignored, since those have their own voicing rules.
@@ -327,12 +351,12 @@ These apply to both formats. A style file may use only these channels.
 | Ch2 | Acc.Bass | Auto bass |
 | Ch5 | Acc1 | Accompaniment part 1 |
 | Ch6 | Acc2 | Accompaniment part 2 |
-| Ch7 | Acc3 | Accompaniment part 3 (sustained tones in format A) |
-| Ch8 | Acc4 | Accompaniment part 4 (sustained tones in format A) |
+| Ch7 | Acc3 | Accompaniment part 3 (format A sustained: retrigger) |
+| Ch8 | Acc4 | Accompaniment part 4 (format A sustained: retrigger) |
 | Ch9 | SubDrum | Secondary percussion |
 | Ch10 | Drum | Drum kit |
-| Ch12 | Acc5 | Accompaniment part 5 |
-| Ch13 | Acc6 | Accompaniment part 6 |
+| Ch12 | Acc5 | Accompaniment part 5 (format A sustained: hold common pitches) |
+| Ch13 | Acc6 | Accompaniment part 6 (format A sustained: hold common pitches) |
 
 ---
 

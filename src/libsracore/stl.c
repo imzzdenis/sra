@@ -924,7 +924,12 @@ static uint8_t channel_for_part_sra1(stl_part_t part) {
    keeps its own copy, like the MIDI_CC_* defines above. */
 #define MIDI_CC_SRA_GCV         110u
 #define MIDI_CC_SRA_GCV_OFF       0u
+#define MIDI_CC_SRA_GCV_HOLD     64u
 #define MIDI_CC_SRA_GCV_ON      127u
+
+/* Sustained-tone chord-transition mode emitted when ACV is present:
+   MIDI_CC_SRA_GCV_ON (127 = retrigger) or MIDI_CC_SRA_GCV_HOLD (64 = hold). */
+#define STL_SUSTAIN_TRANSITION_MODE  MIDI_CC_SRA_GCV_ON
 
 /* Inverse of decode_slot_index(): the address-table index for a given
    (part, arrangement, advanced, chord) combination. */
@@ -1714,7 +1719,7 @@ static int sra1_push_expression_fill(part_events_t *pe, uint32_t tick, uint8_t c
 static int sra1_push_gcv(part_events_t *pe, uint32_t tick, uint8_t channel, int on) {
     return part_events_push(pe, tick, 0, (uint8_t)(0xB0 | channel),
                             (uint8_t)MIDI_CC_SRA_GCV,
-                            (uint8_t)(on ? MIDI_CC_SRA_GCV_ON
+                            (uint8_t)(on ? STL_SUSTAIN_TRANSITION_MODE
                                          : MIDI_CC_SRA_GCV_OFF));
 }
 
@@ -2830,10 +2835,13 @@ stl_status_t stl_write_gcv_report(const stl_file_t *stl,
     fputs("GCV 來源值 : ACV (Adaptive Chord Voicing) 事件，b1 == 0x8A 的 6-byte 記錄。\n", f);
     fputs("             記錄欄位：r0=delta  r1=0x8A  r2=軌 tag  r3/r4/r5=payload（未解碼）\n", f);
     fputs("             轉換器只用「這一軌有沒有 ACV 事件」決定 GCV：\n", f);
-    fputs("                 gcv_on = (t->acv_count > 0)\n", f);
+    fprintf(f, "                 acv_count > 0  -> %s (CC110=%u)\n",
+            (STL_SUSTAIN_TRANSITION_MODE == MIDI_CC_SRA_GCV_HOLD)
+                ? "Hold / 同音保留" : "Retrig / 重新發音",
+            (unsigned)STL_SUSTAIN_TRANSITION_MODE);
+    fputs("                 acv_count == 0 -> Off (CC110=0)\n", f);
     fputs("             下表的「原始 ACV 記錄」是未經任何處理的完整 6 bytes。\n", f);
-    fputs("GCV On     = 引擎視該 channel 為 sustained tones（持續型音色）。"
-          "僅 format B 生效。\n\n", f);
+    fputs("GCV 狀態   = Hold (CC110=64 同音保留) / Retr (CC110=127 重新發音) / Off。\n\n", f);
 
     fputs("逐區段明細\n", f);
     gcv_rule(f, '-', 78);
@@ -2869,7 +2877,10 @@ stl_status_t stl_write_gcv_report(const stl_file_t *stl,
             snprintf(buf, sizeof(buf), "%d", t->declared_bars); gcv_pad(f, buf, 6);
             snprintf(buf, sizeof(buf), "%u", (unsigned)t->note_count); gcv_pad(f, buf, 6);
             snprintf(buf, sizeof(buf), "%u", (unsigned)t->acv_count);  gcv_pad(f, buf, 5);
-            gcv_pad(f, t->acv_count > 0 ? "On" : "Off", 5);
+            gcv_pad(f, (t->acv_count > 0)
+                       ? ((STL_SUSTAIN_TRANSITION_MODE == MIDI_CC_SRA_GCV_HOLD)
+                              ? "Hold" : "Retr")
+                       : "Off", 5);
             if (t->acv_count == 0) {
                 fputs("（無）\n", f);
             } else {

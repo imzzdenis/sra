@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.8"
+#define SRACORE_VERSION "1.9"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -105,6 +105,16 @@
    files.  All three must be changed together.  The number was 102
    until 2026-11-27; see stl.c's own copy for why it moved. */
 #define MIDI_CC_SRA_GCV 110u
+
+#define SRA_GCV_OFF       0  /* 0..42:   non-sustained */
+#define SRA_GCV_HOLD      1  /* 43..84:  sustained, hold matching actual pitch */
+#define SRA_GCV_RETRIGGER 2  /* 85..127: sustained, retrigger on chord change */
+
+static inline SRABYTE sra_decode_gcv(SRABYTE val) {
+    if (val < 43) return SRA_GCV_OFF;
+    if (val < 85) return SRA_GCV_HOLD;
+    return SRA_GCV_RETRIGGER;
+}
 
 /* ------------------------------------------------------------------ */
 /* Control command note numbers (relative to sra->offset)               */
@@ -413,6 +423,7 @@ int  sra_load_style(SraCore *sra, int style_num);
 int  sra_load_style_memory(SraCore *sra, const void *data, size_t len,
                            SraStyleSource src_type);
 int  sra_is_sustained(const SraCore *sra, SRABYTE status_or_channel);
+int  sra_is_hold_sustained(const SraCore *sra, SRABYTE status_or_channel);
 
 /* This channel's Expression value scaled to a fade level of 0-127:
    127 gives the channel's own sra->expr[] back unchanged, 0 gives

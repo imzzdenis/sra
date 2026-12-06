@@ -1,6 +1,6 @@
 # Yamaha `.STY`/`.PRS` Style File 格式 — 參考文件
 
-本函式庫對 Yamaha「Style File」格式（`.sty`，以及使用完全相同容器格式的 Roland `.prs` 變體）的規格參考文件。
+本函式庫對 Yamaha「Style File」格式（`.sty`，以及使用完全相同容器格式的 `.prs` Pro Style 變體）的規格參考文件。
 
 本文件涵蓋本函式庫直接實作的部分——主要是檔案結構、Tempo 與 Time Signature 的處理。這不是格式的完整轉錄；關於 `sty.c` 實際實作了哪些更完整的內容（CASM 聲道標籤／重映射、區段排序的 scope 決定、每區段的 setup 重播行為等），見 `sty.h` 的檔案標頭註解。
 
@@ -43,6 +43,18 @@
 ## Time Signature（拍號）
 
 **與 Tempo 不同，Time Signature 是整個檔案只出現一次的常數值。** 一個 style file 帶有剛好一個 Time Signature meta-event（`0xFF 0x58`），位於 setup 區塊，適用於每一個區段。`sty_to_smf()` 會把這一個事件原封不動複製到輸出的 tick 0。
+
+## CASM `RTR` → SRA `GCV`（`CC 110`）
+
+在 `CASM`（`Ctab` / `Ctb2` 的 `range_mid`）中，`RTR`（Retrigger Rule）定義了換和弦時持續音的處理方式，本轉換器依此輸出三段式 `CC 110`（GCV）：
+
+| `RTR` | 規格意義 | `CC 110` (GCV) | 引擎行為 |
+|---|---|---|---|
+| `0x00` | Stop | `0` | 非持續音（不追蹤、不重發） |
+| `0x01` | Pitch shift | `64` | 持續音，**同音保留**（相同實際音高不斷音） |
+| `0x02` | Pitch shift to root | `64` | 持續音，**同音保留**（相同實際音高不斷音） |
+| `0x03` | Retrigger | `127` | 持續音，**重新發音**（先關舊音再重發） |
+| `0x04` | Retrigger to root | `127` | 持續音，**重新發音**（先關舊音再重發） |
 
 ## 參考實作
 

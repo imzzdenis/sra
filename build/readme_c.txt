@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.20***
-............................12-05-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.21***
+............................12-06-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -24,7 +24,8 @@ SRA簡介:
        不需任何轉檔步驟, 也不會產生中間檔案.
        節奏檔也可以自行製作成 SMF(MIDI Format 0), 有兩種排版:
            format A  原本的 styleN.mid 設計. 五個參數(Tempo/Beat/IL/ML/EL)
-                     藏在 Note On 的力度裡, 持續型音色固定是 Acc3/Acc4.
+                     藏在 Note On 的力度裡, 持續型音色固定是 Acc3/Acc4(重新
+                     發音) 與 Acc5/Acc6(同音保留).
            format B  自我描述的格式. 檔頭明確記載真正的 BPM、拍號的分母、
                      以及 18 個區段各自的小節數; 每個聲部也自己宣告
                      要不要被當成持續型音色.
@@ -79,6 +80,20 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.21版新增功能:
+    (1)三段式 GCV (CC 110) 與換和弦「同音保留」機制(libsracore 1.9):
+       0..42 為非持續音、43..84 為同音保留(相同實際音高不斷音)、
+       85..127 為重新發音.
+    (2)Yamaha .STY/.PRS CASM RTR 對應三段式 GCV(sty2mid / .STY):
+       RTR 0x01/0x02(Pitch shift) 輸出 64(同音保留)、0x03/0x04(Retrigger)
+       輸出 127(重新發音)、0x00(Stop) 輸出 0, 並同步更新 --gcv 報表.
+    (3)Format A 新增 Acc5/Acc6 持續音(同音保留)與 stl2mid 過渡巨集:
+       Format A 中 Acc3/Acc4 維持重新發音、Acc5/Acc6 改為同音保留;
+       stl.c 新增 STL_SUSTAIN_TRANSITION_MODE(預設 127) 並更新 --gcv 報表.
+    (4)修正樂風結尾 0xFF 哨兵誤停節奏問題(libsracore 1.9):
+       當最後區段(例如七和弦 Break)未滿一小節長度時, 遇到 0xFF 不再直接停止,
+       改為走完該小節後依狀態機正常切回 Main.
 
 4.20版新增功能:
     (1)完整支援 18 區段切換、Break 與通用候補機制: 完整支援 Intro A~D、
@@ -202,8 +217,9 @@ SRA format A —— 原本的styleN.mid排版:
            -> 合絃(C7)變化型節奏*ML -> 合絃(C7)變化型至原型過門
            -> 合絃(C7)尾奏
     (4)每個節奏小節開始務必加上初始指令. EX: MIDI PATCH/BANK 設定.
-    (5)Acc3與Acc4是持續音聲部(如Strings): 它們的音符會跨越小節線延續,
-       並隨新和弦重新配音. format A固定如此, 格式本身無從記載其他指定.
+    (5)Acc3~Acc6是持續音聲部(如Strings/Pad): 它們的音符會跨越小節線延續,
+       並隨新和弦重新配音 —— Acc3/Acc4 為全部重新發音, Acc5/Acc6 為同音保留
+       (相同實際音高不斷音). format A固定如此, 格式本身無從記載其他指定.
 
 SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
     format B是自我描述的: 在tick 0有一個Sequencer-Specific meta event,
@@ -219,7 +235,7 @@ SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
         format B帶有逐Channel的GCV(General Chord Voicing)標記. GCV為On的
         Channel會被當成持續音, Off則否. stl2mid的GCV來自來源.STL軌的ACV
         資料, sty2mid則來自CASM的Retrigger Rule —— 所以編曲機跟隨的是節奏檔
-        作者真正的宣告, 而不是假設持續音一定放在Acc3/Acc4.
+        作者真正的宣告, 而不是假設持續音一定放在Acc3~Acc6.
         只有Acc1~Acc6這六個伴奏聲部會參與; Acc.Bass、Drum、SubDrum上的GCV
         標記一律忽略, 因為它們有自己的配音規則.
 
@@ -228,12 +244,12 @@ SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
        Ch2:  Acc.Bass (自動Bass)
        Ch5:  Acc1     (第一部)
        Ch6:  Acc2     (第二部)
-       Ch7:  Acc3     (第三部, format A的持續音聲部)
-       Ch8:  Acc4     (第四部, format A的持續音聲部)
+       Ch7:  Acc3     (第三部, format A 持續音: 重新發音)
+       Ch8:  Acc4     (第四部, format A 持續音: 重新發音)
        Ch9:  SubDrum  (第二鼓組)
        Ch10: Drum     (鼓聲)
-       Ch12: Acc5     (第五部)
-       Ch13: Acc6     (第六部)
+       Ch12: Acc5     (第五部, format A 持續音: 同音保留)
+       Ch13: Acc6     (第六部, format A 持續音: 同音保留)
 
 問題與解答:
 

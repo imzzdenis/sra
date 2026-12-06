@@ -192,6 +192,16 @@ Offset 20-21（見〈[檔案 Header](#檔案-header-byte-0-57)〉）是一個 bi
 
 請把任何基於這份規格做出來的轉換結果,當作 best-effort 的近似值,而不是保證忠實重現原始演奏資料的結果。
 
+## ACV（`0x8A`）→ SRA `GCV`（`CC 110`）
+
+由於 `.STL` 的 ACV（`0x8A`）僅能提供「有／無」二元資訊，因此 `stl.c` 透過編譯期巨集 `STL_SUSTAIN_TRANSITION_MODE` 決定 `acv_count > 0` 時輸出的持續音過渡方式：
+
+| `acv_count` | `CC 110` (GCV) | 引擎行為 |
+|---|---|---|
+| `0` | `0` | 非持續音 |
+| `> 0`（預設） | `127`（`MIDI_CC_SRA_GCV_ON`） | 持續音，**重新發音** |
+| `> 0`（可切換） | `64`（`MIDI_CC_SRA_GCV_HOLD`） | 持續音，**同音保留** |
+
 ## 參考實作
 
 - `libsracore/stl.h` / `libsracore/stl.c`——C99 的讀取器與轉換到 `smf_t`／`.mid` 的轉換器。

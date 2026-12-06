@@ -15,6 +15,16 @@ void sra_count_note(SraCore *sra) {
     int      kind = (int)sra->chord_k;
     int      sess = (int)sra->session_map[sra->session];
     int      stime= (int)sra->session_time;
+    SRABYTE  old_voice[MAXVOICE][3];
+    SRABYTE  hold_old[MAXVOICE];
+    SRABYTE  hold_new[MAXVOICE];
+
+    memcpy(old_voice, sra->voice, sizeof(old_voice));
+    memset(hold_old, 0, sizeof(hold_old));
+    memset(hold_new, 0, sizeof(hold_new));
+    for (i = 0; i < MAXVOICE; i++) sra->voice[i][0] = 0x00;
+    sra->voice_count = 0;
+    if (sra->key_change) sra->bass_lock = 0;
 
     if (stime >= 1) {
         /* Apply program-change initialisers from the previous measure */
@@ -56,8 +66,10 @@ void sra_count_note(SraCore *sra) {
         c = buf[base + (++sra->sty_index)];
         if (c >= 0x80) {
             if (c == (SRABYTE)0xff) {
-                sra->msg = (SRABYTE)(CMD_START + sra->offset);
-                sra_check_com(sra);
+                /* End-of-buffer sentinel reached before t_time (e.g. a final
+                   segment shorter than t_time): stop reading events for this
+                   bar and let sra_step() finish the bar and transition. */
+                sra->b_time = sra->t_time;
                 break;
             }
             sra->last_sty_msg = c;
@@ -117,7 +129,7 @@ void sra_count_note(SraCore *sra) {
                 if (d == 0)  sra->prog_t[c & 0x0f][0] = e;
                 else if (d == 32) sra->prog_t[c & 0x0f][1] = e;
                 else if (d == MIDI_CC_SRA_GCV)
-                    sra->gcv[c & 0x0f] = (SRABYTE)(e >= 64);
+                    sra->gcv[c & 0x0f] = sra_decode_gcv(e);
             }
         } else if ((c & 0xc0) == 0xc0) {
             sra->prog_t[c & 0x0f][2] = d;
@@ -141,11 +153,39 @@ void sra_count_note(SraCore *sra) {
             if (sra->voice[i][1] < 28) sra->voice[i][1] += 12;
             sra->bass_lock = 1;
         }
-        if (sra->voice[i][0] != 0x00) {
-            sra_append(sra, sra->voice[i][0]);
-            sra_append(sra, sra->voice[i][1]);
-            sra_append(sra, sra->voice[i][2]);
-            j++;
+        if (sra->voice[i][0] != 0x00) j++;
+    }
+
+    /* Hold common actual pitches for channels in SRA_GCV_HOLD mode. */
+    for (i = 0; i < MAXVOICE; i++) {
+        if (old_voice[i][0] == 0x00) continue;
+        if (!sra_is_hold_sustained(sra, old_voice[i][0])) continue;
+        for (j = 0; j < MAXVOICE; j++) {
+            if (!hold_new[j] &&
+                sra->voice[j][0] == old_voice[i][0] &&
+                sra->voice[j][1] == old_voice[i][1]) {
+                hold_old[i] = 1;
+                hold_new[j] = 1;
+                break;
+            }
+        }
+    }
+
+    /* Send NoteOff for all unheld old voices before any new NoteOn. */
+    for (i = 0; i < MAXVOICE; i++) {
+        if (old_voice[i][0] != 0x00 && !hold_old[i]) {
+            sra_append(sra, old_voice[i][0]);
+            sra_append(sra, old_voice[i][1]);
+            sra_append(sra, 0x00);
+        }
+    }
+
+    /* Send NoteOn for all unheld new voices. */
+    for (j = 0; j < MAXVOICE; j++) {
+        if (sra->voice[j][0] != 0x00 && !hold_new[j]) {
+            sra_append(sra, sra->voice[j][0]);
+            sra_append(sra, sra->voice[j][1]);
+            sra_append(sra, sra->voice[j][2]);
         }
     }
 }
@@ -168,7 +208,10 @@ void sra_dump_sty(SraCore *sra) {
         c = buf[base + (++sra->sty_index)];
         if (c >= 0x80) {
             if (c == (SRABYTE)0xff) {
-                sra_exec_command(sra, SRA_CMD_START);
+                /* End-of-buffer sentinel reached before t_time: finish the
+                   remaining ticks of this bar and let sra_step() handle the
+                   session transition (or stop, if Ending). */
+                sra->b_time = sra->t_time;
                 return;
             }
             sra->last_sty_msg = c;
@@ -251,7 +294,7 @@ void sra_dump_sty(SraCore *sra) {
                        Tracked for both formats; only format B actually
                        consults it, and a format A style never contains
                        one. */
-                    sra->gcv[c & 0x0f] = (SRABYTE)(e >= 64);
+                    sra->gcv[c & 0x0f] = sra_decode_gcv(e);
                 }
                 else if (d == 0x0b) {
                     /* Fade Out drives Expression (CC 11) itself.  The
@@ -887,7 +930,6 @@ void sra_step(SraCore *sra) {
         if (cur_grid != sra->last_chord_grid) {
             sra->last_chord_grid = cur_grid;
             if (sra->key_change) {
-                sra_all_note_off(sra);
                 sra_count_note(sra);
                 sra->key_change = 0;
             }

@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.20***
-............................12-05-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.21***
+............................12-06-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -31,7 +31,8 @@ Overview:
         either of SRA's two layouts:
             format A  the original styleN.mid design. Its five parameters
                       (Tempo, Beat, IL, ML, EL) ride on Note On velocities,
-                      and the sustained-tone parts are fixed to Acc3/Acc4.
+                      and the sustained-tone parts are fixed to Acc3/Acc4
+                      (retrigger) and Acc5/Acc6 (hold common pitches).
             format B  self-describing. An explicit header carries the real
                       BPM, the time signature's denominator and all 18
                       section lengths, and each part declares for itself
@@ -91,6 +92,20 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.21:
+    (1) Three-state GCV (CC 110) with common-tone hold on chord changes
+        (libsracore 1.9): 0..42 non-sustained, 43..84 hold matching actual
+        MIDI pitches without cutting off, 85..127 retrigger.
+    (2) Yamaha .STY/.PRS RTR -> 3-state GCV mapping (sty2mid / .STY):
+        RTR 0x01/0x02 (Pitch shift) -> Hold (64), 0x03/0x04 (Retrigger) ->
+        Retrigger (127), 0x00 (Stop) -> Off (0), plus updated --gcv report.
+    (3) Format A Acc5/Acc6 sustained-tone hold & stl2mid transition macro:
+        in Format A, Acc3/Acc4 retrigger and Acc5/Acc6 hold common pitches;
+        stl.c adds STL_SUSTAIN_TRANSITION_MODE (default 127) and --gcv update.
+    (4) Fix premature stop on 0xFF end-of-buffer sentinel (libsracore 1.9):
+        hitting 0xFF in a final segment shorter than one bar (such as 7th-chord
+        Break) now finishes the bar and returns to Main instead of stopping.
 
 New in Version 4.20:
     (1) Full 18-section switching, Break & format-agnostic fallback. Added full
@@ -236,9 +251,11 @@ SRA Format A - the original styleN.mid layout:
             -> Chord C7 Ending
     (4) Each style bar must begin with initialization commands
         (e.g. MIDI PATCH / BANK settings).
-    (5) Acc3 and Acc4 are the sustained-tone parts (e.g. Strings): their notes
-        are carried across the bar line and re-voiced to the new chord. This is
-        fixed in format A - the layout has no way to say otherwise.
+    (5) Acc3-Acc6 are the sustained-tone parts (e.g. Strings / Pads): their
+        notes are carried across the bar line and re-voiced to the new chord -
+        Acc3/Acc4 retrigger all notes on chord change, while Acc5/Acc6 hold
+        matching actual pitches. This is fixed in format A - the layout has
+        no way to say otherwise.
 
 SRA Format B - produced by stl2mid / sty2mid --sra 2:
     Format B is self-describing: a Sequencer-Specific meta event at tick 0
@@ -258,7 +275,7 @@ SRA Format B - produced by stl2mid / sty2mid --sra 2:
         off is not. stl2mid derives this from the source .STL track's ACV data,
         sty2mid from the CASM Retrigger Rule - so the arranger follows what the
         style author actually declared instead of assuming the sustained parts
-        sit on Acc3/Acc4.
+        sit on Acc3-Acc6.
         Only the six accompaniment parts Acc1-Acc6 take part; a GCV marker on
         Acc.Bass, Drum or SubDrum is ignored, since those have their own
         voicing rules.
@@ -268,12 +285,12 @@ MIDI Channel Assignments (both formats):
         Ch2:  Acc.Bass  (auto bass)
         Ch5:  Acc1      (accompaniment part 1)
         Ch6:  Acc2      (accompaniment part 2)
-        Ch7:  Acc3      (accompaniment part 3, sustained tones in format A)
-        Ch8:  Acc4      (accompaniment part 4, sustained tones in format A)
+        Ch7:  Acc3      (accompaniment part 3, format A sustained: retrigger)
+        Ch8:  Acc4      (accompaniment part 4, format A sustained: retrigger)
         Ch9:  SubDrum   (secondary percussion)
         Ch10: Drum      (drum kit)
-        Ch12: Acc5      (accompaniment part 5)
-        Ch13: Acc6      (accompaniment part 6)
+        Ch12: Acc5      (accompaniment part 5, format A sustained: hold common)
+        Ch13: Acc6      (accompaniment part 6, format A sustained: hold common)
 
 FAQ:
 

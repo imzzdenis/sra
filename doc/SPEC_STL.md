@@ -354,6 +354,16 @@ advanced) combination:
 Treat any conversion built on this spec as a best-effort approximation, not
 a guaranteed-faithful reproduction of the original performance data.
 
+## ACV (`0x8A`) → SRA `GCV` (`CC 110`)
+
+Because `.STL` ACV carries only binary presence/absence (`acv_count > 0`) rather than a hold-vs-retrigger flag, `stl.c` uses the compile-time macro `STL_SUSTAIN_TRANSITION_MODE` when emitting `CC 110` (GCV):
+
+| `acv_count` | `CC 110` (GCV) | Engine Behavior |
+|---|---|---|
+| `0` | `0` | Non-sustained |
+| `> 0` (default) | `127` (`MIDI_CC_SRA_GCV_ON`) | Sustained, **retrigger on chord change** |
+| `> 0` (optional) | `64` (`MIDI_CC_SRA_GCV_HOLD`) | Sustained, **hold common actual pitches** |
+
 ## Reference Implementation
 
 - `libsracore/stl.h` / `libsracore/stl.c` — the C99 reader and converter to
