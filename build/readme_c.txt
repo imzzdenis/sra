@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.22***
-............................12-06-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.23***
+............................12-09-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -80,6 +80,13 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.23版新增功能:
+    (1)修正演奏中熱切換新節奏漏送舊音 Note Off 問題(libsracore 1.10):
+       載入新節奏前先保留原發聲表並送出舊音 Note Off, 避免切換後殘留卡音.
+    (2)修正 Ending 播放中切換其他 Ending 區段行為(libsracore 1.10): 播放
+       Ending 期間改按其他 Ending 改為於下一小節開頭切換(含最後一小節),
+       重按同一個 Ending 則忽略不重頭播放.
 
 4.22版新增功能:
     (1)修正 .STY/.PRS Main/Fill 區段無 CASM 條目伴奏軌未轉調誤鳴問題

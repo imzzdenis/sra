@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.22
+# Software-based Real-time Arranger — Version 4.23
 
-**12-06-2026 · ZZ-Denis @ NazoMusic**
+**12-09-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -94,6 +94,21 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.23
+
+- **Clean Note Off on hot-swap style load (`libsracore` 1.10).** When loading
+  a new style while playback is active (`sracore_load_style()` /
+  `sracore_load_style_memory()`), `sra_load_smf_buffer()` now preserves the
+  previous active voice table before parsing and emits Note Off for every
+  sounding note of the previous style, preventing stuck notes.
+- **Next-bar switching between different `Ending` sections (`libsracore`
+  1.10).** Pressing a different `Ending` while an `Ending` is already playing
+  (e.g. `Ending C` during `Ending D`) now switches at the next bar boundary
+  (even on the final bar), while re-pressing the same `Ending` is ignored so
+  it finishes cleanly without restarting.
 
 ---
 

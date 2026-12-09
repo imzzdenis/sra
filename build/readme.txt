@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.22***
-............................12-06-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.23***
+............................12-09-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -92,6 +92,14 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.23:
+    (1) Clean Note Off on hot-swap style load (libsracore 1.10): loading a
+        new style while playing now preserves the previous active voice table
+        and emits Note Off for all sounding notes, preventing stuck notes.
+    (2) Next-bar switching between different Ending sections (libsracore 1.10):
+        pressing a different Ending during an Ending switches at the next bar
+        (even on the final bar), while re-pressing the same Ending is ignored.
 
 New in Version 4.22:
     (1) Mute un-CASM'd accompaniment tracks in .STY/.PRS Main/Fill sections

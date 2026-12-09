@@ -557,16 +557,25 @@ static void sra_select_fill(SraCore *sra,
 static void sra_select_intro_ending(SraCore *sra, int level) {
     static const int INTRO_CHAIN[4]  = { 0, 6, 12, 14 }; /* A, B, C, D */
     static const int ENDING_CHAIN[4] = { 5, 11, 13, 15 }; /* A, B, C, D */
+    int eslot = sra_resolve_ie_slot(sra, ENDING_CHAIN, level);
     if (!(sra->start_f && sra->session == 0)) {
         int islot = sra_resolve_ie_slot(sra, INTRO_CHAIN, level);
         sra->session_map[0] = (SRABYTE)islot;
         sra->il = sra->session_bars[islot];
     }
-    if (!(sra->start_f && sra->session == 5)) {
-        int eslot = sra_resolve_ie_slot(sra, ENDING_CHAIN, level);
-        sra->session_map[5] = (SRABYTE)eslot;
-        sra->el = sra->session_bars[eslot];
+    if (sra->start_f && sra->session == 5) {
+        /* Already in Ending: switch at next bar only when a different
+           Ending slot is chosen; re-pressing the same Ending is ignored
+           so it finishes cleanly without restarting. */
+        if ((SRABYTE)eslot != sra->session_map[5]) {
+            sra->session_map[5] = (SRABYTE)eslot;
+            sra->el = sra->session_bars[eslot];
+            sra->ief = 1;
+        }
+        return;
     }
+    sra->session_map[5] = (SRABYTE)eslot;
+    sra->el = sra->session_bars[eslot];
     sra->ief = 1;
 }
 
@@ -996,7 +1005,7 @@ void sra_step(SraCore *sra) {
         } else if (sra->session == 2 || sra->session == 4) {
             sra->session = 2 * sra->var_f + 1;
             sra->session_time = 0;
-        } else if (sra->session == 5 && sra->session_time == (sra->el - 1)) {
+        } else if (sra->session == 5 && !sra->ief && sra->session_time == (sra->el - 1)) {
             sra_exec_command(sra, SRA_CMD_START);
             return;
         } else {

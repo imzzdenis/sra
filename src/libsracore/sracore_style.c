@@ -963,6 +963,10 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     int           completed = 0;
     long          pending_delta = 0;  /* time carried over from discarded
                                          meta / SysEx events */
+    SRABYTE       prev_voice[MAXVOICE][3];
+    int           prev_voice_count = sra->voice_count;
+
+    memcpy(prev_voice, sra->voice, sizeof(prev_voice));
 
     rd.buf = data;
     rd.len = data_len;
@@ -1199,6 +1203,11 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     sra_update_beat_str(sra);
     if (sra->cb.on_time_sig) sra->cb.on_time_sig(sra, sra->cb.userdata);
     if (sra->start_f) {
+        /* Restore the previous style's active voice snapshot so
+           sra_all_note_off() actually emits Note Off for every note
+           that was sounding before the style switch. */
+        memcpy(sra->voice, prev_voice, sizeof(prev_voice));
+        sra->voice_count = prev_voice_count;
         sra_all_note_off(sra);
         sra->sty_index = -1;
         sra->a_time = sra->b_time = 0;
