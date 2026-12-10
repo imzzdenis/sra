@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.23***
-............................12-09-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.24***
+............................12-10-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -92,6 +92,14 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.24:
+    (1) Preserve full Intro/Ending playback when reserving Main A-D
+        (libsracore 1.11): pressing Main A-D during Intro or Ending queues the
+        target Main without interrupting Intro/Ending, applying once Main begins.
+    (2) Buffered next-bar switching between different Ending sections
+        (libsracore 1.11): pressing another Ending during Ending playback now
+        buffers until the next bar boundary instead of switching mid-bar.
 
 New in Version 4.23:
     (1) Clean Note Off on hot-swap style load (libsracore 1.10): loading a

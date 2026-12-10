@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.23
+# Software-based Real-time Arranger — Version 4.24
 
-**12-09-2026 · ZZ-Denis @ NazoMusic**
+**12-10-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -94,6 +94,19 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Tempo+ | Transpose + |
 | `Shift+Ab7` + Tempo− | Transpose − |
 | `Shift+Ab7` + Shift | Exit the program |
+
+---
+
+## New in 4.24
+
+- **Preserve full `Intro`/`Ending` playback when reserving `Main A–D`
+  (`libsracore` 1.11).** Pressing `Main A–D` during `Intro` or `Ending` now
+  keeps `pending_main_slot` queued until `Intro` finishes into `Main` (or
+  `Ending` finishes cleanly) without cutting `Intro`/`Ending` short.
+- **Buffered next-bar switching between different `Ending` sections
+  (`libsracore` 1.11).** Pressing a different `Ending` while an `Ending` is
+  playing now buffers via `pending_ending_slot` instead of overwriting
+  `session_map[5]` mid-bar, switching cleanly at the next bar boundary.
 
 ---
 

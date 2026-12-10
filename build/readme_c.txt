@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.23***
-............................12-09-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.24***
+............................12-10-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -80,6 +80,13 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.24版新增功能:
+    (1)修正 Intro/Ending 播放中預約 Main A~D 的切換時機(libsracore 1.11):
+       在 Intro/Ending 期間按 Main A~D 不會打斷原段, 會等 Intro 完整播完後
+       才進入預約的 Main(或等 Ending 完整播完停止).
+    (2)修正 Ending 播放中改按其他 Ending 未緩衝問題(libsracore 1.11): 改以
+       pending_ending_slot 緩衝, 待下一小節開頭再切換, 不再於當小節中途跳變.
 
 4.23版新增功能:
     (1)修正演奏中熱切換新節奏漏送舊音 Note Off 問題(libsracore 1.10):

@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.10"
+#define SRACORE_VERSION "1.11"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -346,6 +346,7 @@ struct SraCore {
     SRABYTE session_bars[MAXSESSION];   /* bars per physical slot (0 = absent) */
     SRABYTE session_map[6];             /* logical session 0..5 -> slot 0..17 */
     int     pending_main_slot;          /* -1 = none, 0..17 = apply at next bar */
+    int     pending_ending_slot;        /* -1 = none, 0..17 = apply at next bar */
     SRABYTE sty_session_init[MAXKIND][MAXSESSION][MAXBARS][16][3];
     SRABYTE sty_session_note[MAXKIND][MAXSESSION][MAXBARS][MAXVOICE / 2][3];
     char    chord_name[12];

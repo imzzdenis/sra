@@ -1064,6 +1064,7 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
 
     sra->a_time = 0;
     sra->pending_main_slot = -1;
+    sra->pending_ending_slot = -1;
     sra_clear_session(sra);
 
     memset(&cur, 0, sizeof(cur));
