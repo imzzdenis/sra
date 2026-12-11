@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.24***
-............................12-10-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.25***
+............................12-11-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -80,6 +80,11 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab7+Tempo+  Transpose+
    EX: Shift+Ab7+Tempo-  Transpose-
    EX: Shift+Ab7+Shift   離開系統.
+
+4.25版新增功能:
+* libsracore 升級至 1.12 版:
+  - 於 smf.h 新增 SRA1_MAIN_LCM 編譯期開關 (預設 1)，可切換是否進行跨 Main A/B/C/D 的全域 LCM 對齊 (1: 維持全域對齊；0: 各 Main 保留各自小節長度)。
+  - 引擎支援 Main A 與 Main B 長度不同以及缺少 Main B (自動回退至 Main A) 的節奏，並在切換 Original / Variation 時安全更新小節長度與重置 session_time。
 
 4.24版新增功能:
     (1)修正 Intro/Ending 播放中預約 Main A~D 的切換時機(libsracore 1.11):

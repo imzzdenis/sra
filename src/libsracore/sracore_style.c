@@ -748,8 +748,6 @@ static int sra_format_b_group_ok(const SraFormatB *b, int base) {
     /* Sessions 2 and 4 are always exactly one bar in the engine. */
     if (b->slot[base + SRA_B_FILL_A] != 1 ||
         b->slot[base + SRA_B_FILL_B] != 1) return 0;
-    /* Original and Variation share one length (ml) in the engine. */
-    if (b->slot[base + SRA_B_MAIN_B] != b->slot[base + SRA_B_MAIN_A]) return 0;
     return 1;
 }
 
@@ -1047,6 +1045,9 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
             int g2 = SRA_B_GROUP_BASE + i;
             sra->session_map[i] = (sra->session_bars[g2] > 0)
                                 ? (SRABYTE)g2 : (SRABYTE)i;
+        }
+        if (sra->session_bars[sra->session_map[3]] == 0) {
+            sra->session_map[3] = 1;
         }
         sra->il = sra->session_bars[sra->session_map[0]];
         sra->ml = sra->session_bars[sra->session_map[1]];

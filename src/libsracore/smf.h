@@ -91,6 +91,13 @@ typedef struct {
 #define SMF_META_KEY_SIGNATURE     0x59
 #define SMF_META_SEQUENCER_SPECIFIC 0x7F
 
+/* Shared SRA stage 1/2 switch for stl2mid (stl.c) and sty2mid (sty.c):
+   1 = align Main A/B/C/D to a single global LCM; 0 = keep each Main
+   section's own length (stl.c still aligns the 3 chords within each Main). */
+#ifndef SRA1_MAIN_LCM
+#define SRA1_MAIN_LCM 1
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Track                                                                */
 /* ------------------------------------------------------------------ */

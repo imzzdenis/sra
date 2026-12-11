@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.24***
-............................12-10-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.25***
+............................12-11-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -92,6 +92,11 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab7 + Tempo+         Transpose +
         EX: Shift+Ab7 + Tempo-         Transpose -
         EX: Shift+Ab7 + Shift          Exit the program
+
+New in Version 4.25:
+* Updated libsracore to 1.12:
+  - Added SRA1_MAIN_LCM compile-time switch (default 1) in smf.h to control cross-Main LCM alignment (1: global Main A/B/C/D LCM; 0: each Main keeps its own length).
+  - Added engine support for differing Main lengths (Main A != Main B) and missing Main B (falling back to Main A), with safe measure length update and session_time reset when switching Original/Variation.
 
 New in Version 4.24:
     (1) Preserve full Intro/Ending playback when reserving Main A-D

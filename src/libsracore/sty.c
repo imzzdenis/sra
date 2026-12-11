@@ -1523,6 +1523,7 @@ static const uint8_t STY_SRA1_NAME_SOURCE[16] = {
     13, 14, 15     /* 13-15: identity (structurally empty post-remap) */
 };
 
+#if SRA1_MAIN_LCM
 static uint32_t sty_gcd_u32(uint32_t a, uint32_t b) {
     while (b != 0) { uint32_t t = b; b = a % b; a = t; }
     return a;
@@ -1533,6 +1534,7 @@ static uint32_t sty_lcm_u32(uint32_t a, uint32_t b) {
     if (b == 0) return a;
     return a / sty_gcd_u32(a, b) * b;
 }
+#endif
 
 /* The LCM, in raw ticks, of whichever of Main A/B/C/D are present - see
    sty_emit_order_filled(). Unlike .STL's declared_bars, a .STY section's
@@ -1541,6 +1543,7 @@ static uint32_t sty_lcm_u32(uint32_t a, uint32_t b) {
    into this LCM always divides it evenly by construction - there is no
    ".STL 空白非倍數"-style failure mode to validate against here. */
 static uint32_t sty_main_lcm(const sty_file_t *sty) {
+#if SRA1_MAIN_LCM
     static const sty_section_t MAIN_SECS[4] = {
         STY_SEC_MAIN_A, STY_SEC_MAIN_B, STY_SEC_MAIN_C, STY_SEC_MAIN_D
     };
@@ -1552,6 +1555,10 @@ static uint32_t sty_main_lcm(const sty_file_t *sty) {
         lcm = sty_lcm_u32(lcm, r->end_tick - r->start_tick);
     }
     return lcm;
+#else
+    (void)sty;
+    return 0;
+#endif
 }
 
 /* One channel's Bank Select/Program Change/Volume/Pan state - see
@@ -2082,7 +2089,7 @@ static uint16_t sty_sra1_slot_bars(const sty_file_t *sty, const sty_sra1_slot_t 
                                     uint32_t main_lcm, uint32_t ticks_per_bar) {
     const sty_section_range_t *r = &sty->sections[slot->sec];
     if (!r->present || r->end_tick <= r->start_tick) return 0;
-    if (slot->is_main) return (uint16_t)(main_lcm / ticks_per_bar);
+    if (slot->is_main && main_lcm > 0) return (uint16_t)(main_lcm / ticks_per_bar);
     return (uint16_t)((r->end_tick - r->start_tick) / ticks_per_bar);
 }
 

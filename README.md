@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.24
+# Software-based Real-time Arranger — Version 4.25
 
-**12-10-2026 · ZZ-Denis @ NazoMusic**
+**12-11-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -96,6 +96,12 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab7` + Shift | Exit the program |
 
 ---
+
+## New in 4.25
+
+* Updated `libsracore` to **1.12**:
+  * Added compile-time switch `SRA1_MAIN_LCM` (default `1`) in `smf.h` to decouple cross-Main LCM alignment: `1` retains cross-Main A/B/C/D global LCM alignment, while `0` preserves each Main section's own bar length (`.STL` still aligns the 3 chords within each Main; `.STY` uses each Main's own bar count).
+  * Added engine support for differing Main lengths (`Main A != Main B`) and missing `Main B` (`Main B == 0`, falling back to `Main A` across commands and Format B loading), with safe `ml` update and `session_time` reset when switching between `Original` and `Variation`.
 
 ## New in 4.24
 

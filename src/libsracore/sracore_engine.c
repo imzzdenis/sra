@@ -656,15 +656,15 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
         }
         return 1;
     case SRA_CMD_FILL_A:
-        sra_select_fill(sra, 2, 2, 3, 3, 1); /* FillInA -> MainB */
+        sra_select_fill(sra, 2, 2, 3, 1, 1); /* FillInA -> MainB (fallback MainA) */
         return 1;
     case SRA_CMD_FILL_B:
         /* FillInB -> MainC (if present, else MainA) */
         sra_select_fill(sra, 4, 4, 7, 1, 0);
         return 1;
     case SRA_CMD_FILL_C:
-        /* FillInC (fallback FillInA) -> MainD (fallback MainB) */
-        sra_select_fill(sra, 8, 2, 9, 3, 1);
+        /* FillInC (fallback FillInA) -> MainD (fallback MainB -> MainA) */
+        sra_select_fill(sra, 8, 2, 9, (sra->session_bars[3] > 0 ? 3 : 1), 1);
         return 1;
     case SRA_CMD_FILL_D:
         /* FillInD (fallback FillInB) -> MainC (fallback MainA) */
@@ -674,13 +674,13 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
         sra_select_main(sra, 1, 1, 0);
         return 1;
     case SRA_CMD_MAIN_B:
-        sra_select_main(sra, 3, 3, 1);
+        sra_select_main(sra, 3, 1, 1); /* MainB, fallback MainA */
         return 1;
     case SRA_CMD_MAIN_C:
         sra_select_main(sra, 7, 1, 0); /* MainC, fallback MainA */
         return 1;
     case SRA_CMD_MAIN_D:
-        sra_select_main(sra, 9, 3, 1); /* MainD, fallback MainB */
+        sra_select_main(sra, 9, (sra->session_bars[3] > 0 ? 3 : 1), 1); /* MainD, fallback MainB -> MainA */
         return 1;
     case SRA_CMD_FADEOUT:
         if (sra->fadeout_f == -1) sra->fadeout_f = 127;
@@ -977,8 +977,17 @@ void sra_step(SraCore *sra) {
             sra->ief2 = 1;
         }
         if (sra->ief2)              { sra_all_note_off(sra); sra->ief2 = 0; }
-        if (sra->session == 1 && sra->var_f == 1) { sra_all_note_off(sra); sra->session = 3; }
-        else if (sra->session == 3 && sra->var_f == 0) { sra_all_note_off(sra); sra->session = 1; }
+        if (sra->session == 1 && sra->var_f == 1) {
+            sra_all_note_off(sra);
+            sra->session = 3;
+            sra->ml = sra->session_bars[sra->session_map[3]];
+            if (sra->ml > 0 && sra->session_time >= sra->ml) sra->session_time = 0;
+        } else if (sra->session == 3 && sra->var_f == 0) {
+            sra_all_note_off(sra);
+            sra->session = 1;
+            sra->ml = sra->session_bars[sra->session_map[1]];
+            if (sra->ml > 0 && sra->session_time >= sra->ml) sra->session_time = 0;
+        }
         if (sra->ief && sra->session != 2 && sra->session != 4) {
             sra_all_note_off(sra);
             if (sra->pending_ending_slot >= 0) {

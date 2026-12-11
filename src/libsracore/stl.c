@@ -51,6 +51,10 @@
 /* ==================================================================== */
 
 
+#define SRA1_MAIN_MAX_BARS 16
+#define STL_STR_INNER(x) #x
+#define STL_STR(x) STL_STR_INNER(x)
+
 const char *stl_strerror(stl_status_t code) {
     switch (code) {
         case STL_OK:         return "success";
@@ -58,9 +62,16 @@ const char *stl_strerror(stl_status_t code) {
         case STL_ERR_MEMORY: return "memory allocation failure";
         case STL_ERR_IO:     return "file I/O error";
         case STL_ERR_FORMAT: return "input does not look like a recognized .STL file";
-        case STL_ERR_IRREGULAR: return "file structure too irregular for SRA stage 1 "
-                                        "(Fill >1 bar, Main LCM >16, non-multiple Main blank measure, "
-                                        "or Intro/Ending inconsistent across chords)";
+        case STL_ERR_IRREGULAR:
+#if SRA1_MAIN_LCM
+            return "file structure too irregular for SRA stage 1 "
+                   "(Fill >1 bar, Main LCM >" STL_STR(SRA1_MAIN_MAX_BARS)
+                   ", or Intro/Ending inconsistent across chords)";
+#else
+            return "file structure too irregular for SRA stage 1 "
+                   "(Fill >1 bar, Main >" STL_STR(SRA1_MAIN_MAX_BARS)
+                   ", or Intro/Ending inconsistent across chords)";
+#endif
         default:             return "unknown error";
     }
 }
@@ -1474,24 +1485,22 @@ static const struct { stl_arrangement_t arr; int advanced; } STL_SRA_MAIN_SLOTS[
    explicit choice. Returns 0 (and leaves *out_main_lcm unspecified) if any
    precondition fails, checked across all three chords - the caller must
    reject the whole file rather than guess at a fill. */
-static int stl_sra1_check(const stl_file_t *stl, uint32_t *out_main_lcm) {
+static int stl_main_slot_index(stl_arrangement_t arr, int adv) {
+    if (arr == STL_ARR_ORIGINAL)  return adv ? 2 : 0;
+    if (arr == STL_ARR_VARIATION) return adv ? 3 : 1;
+    return -1;
+}
+
+static int stl_sra1_check(const stl_file_t *stl, uint32_t out_main_bars[4]) {
     int advi, fi, any, i, ci;
+    uint32_t slot_lcm[4] = { 0, 0, 0, 0 };
     uint32_t main_lcm = 0;
     uint32_t real_bar_ticks = stl_real_bar_ticks(stl);
     static const stl_arrangement_t FILLS[2] = { STL_ARR_FILL_TO_VAR, STL_ARR_FILL_TO_ORIG };
 
+    /* 1. Every Fill-type segment, in both containers, must be <= 1 real bar. */
     for (ci = 0; ci < (int)STL_CHORD_ORDER_COUNT; ci++) {
         stl_chord_t chord = STL_CHORD_ORDER[ci];
-
-        /* 1. every Fill-type segment, in both containers, must be <=1
-           REAL bar - by design, checked via
-           real_bars_from_content_end() (the same real-content-based,
-           10-tick-tolerant computation emit_one_segment_sra1()/
-           stl_sra1_slot_bars() actually use for this exact slot).
-           compute_segment_bars()'s own `any` output
-           (declared_bars-based presence, unchanged) still decides
-           whether this slot has content at all - only the ">1 bar"
-           test itself moved to the real-content computation. */
         for (advi = 0; advi < 2; advi++) {
             for (fi = 0; fi < 2; fi++) {
                 compute_segment_bars(stl->slots, stl->tracks, FILLS[fi], advi,
@@ -1512,6 +1521,7 @@ static int stl_sra1_check(const stl_file_t *stl, uint32_t *out_main_lcm) {
                 }
             }
         }
+    }
 
         /* 2. MainA/B/C/D for this chord: fold into the global LCM. For a
            genuinely non-4/4 file, this slot's own bars is a REAL bar
@@ -1540,7 +1550,10 @@ static int stl_sra1_check(const stl_file_t *stl, uint32_t *out_main_lcm) {
            while the others taper into their last bar measures one bar
            short of the slot; that is now a 1-rep playthrough plus a bar
            of padding rather than an outright rejection. */
-        for (i = 0; i < 4; i++) {
+    /* 2. Per-Main 3-chord LCM: align Major/minor/7th within each Main A/B/C/D. */
+    for (i = 0; i < 4; i++) {
+        for (ci = 0; ci < (int)STL_CHORD_ORDER_COUNT; ci++) {
+            stl_chord_t chord = STL_CHORD_ORDER[ci];
             uint32_t bars, real_bars;
             bars = compute_segment_bars(stl->slots, stl->tracks, STL_SRA_MAIN_SLOTS[i].arr,
                                          STL_SRA_MAIN_SLOTS[i].advanced, chord, &any);
@@ -1553,9 +1566,27 @@ static int stl_sra1_check(const stl_file_t *stl, uint32_t *out_main_lcm) {
                                                                   STL_SRA_MAIN_SLOTS[i].advanced, chord);
                 real_bars = real_bars_from_content_end(content_end, real_bar_ticks);
             }
-            main_lcm = stl_lcm_u32(main_lcm, real_bars);
+            slot_lcm[i] = stl_lcm_u32(slot_lcm[i], real_bars);
         }
     }
+
+    /* 3. Cross-Main LCM: when SRA1_MAIN_LCM is enabled, fold Main A/B/C/D
+          into a single global LCM; otherwise each Main keeps its own slot_lcm[i]. */
+#if SRA1_MAIN_LCM
+    for (i = 0; i < 4; i++) {
+        if (slot_lcm[i] > 0) main_lcm = stl_lcm_u32(main_lcm, slot_lcm[i]);
+    }
+    if (main_lcm > (uint32_t)SRA1_MAIN_MAX_BARS) return 0;
+    for (i = 0; i < 4; i++) {
+        out_main_bars[i] = (slot_lcm[i] > 0) ? main_lcm : 0;
+    }
+#else
+    (void)main_lcm;
+    for (i = 0; i < 4; i++) {
+        if (slot_lcm[i] > (uint32_t)SRA1_MAIN_MAX_BARS) return 0;
+        out_main_bars[i] = slot_lcm[i];
+    }
+#endif
 
     /* 4. IntroA/B/C/D and EndingA/B/C/D (Intro/Ending, Basic and
        Advanced, both containers) must have the SAME bar count - and the
@@ -1610,9 +1641,6 @@ static int stl_sra1_check(const stl_file_t *stl, uint32_t *out_main_lcm) {
         }
     }
 
-    if (main_lcm > 16) return 0;
-
-    *out_main_lcm = main_lcm;
     return 1;
 }
 
@@ -2207,7 +2235,7 @@ done:
    walk - see emit_container_segments_sra1()'s own comment). Returns
    SMF_OK even when the segment has no content (nothing to do). */
 static smf_status_t emit_one_segment_sra1(const stl_slot_t *slots, const stl_track_t *tracks,
-                                           const char *container_suffix, uint32_t main_lcm,
+                                           const char *container_suffix, const uint32_t main_bars[4],
                                            smf_track_t *meta_track,
                                            part_events_t part_ev[STL_NUM_PARTS],
                                            int part_used[STL_NUM_PARTS],
@@ -2228,12 +2256,9 @@ static smf_status_t emit_one_segment_sra1(const stl_slot_t *slots, const stl_tra
     if (!any_content) return SMF_OK;
 
     if (is_main) {
-        /* main_lcm is now a REAL bar count (see stl_sra1_check()'s own
-           comment) - the segment_bars fallback below is dead under
-           current defines (any_content true for this call implies this
-           slot's own bars were already folded into a nonzero main_lcm),
-           kept correct rather than deleted. */
-        target_bars = (main_lcm > 0) ? main_lcm
+        int m_idx = stl_main_slot_index(arr, (int)advi);
+        uint32_t mb = (main_bars && m_idx >= 0) ? main_bars[m_idx] : 0;
+        target_bars = (mb > 0) ? mb
                       : real_bars_from_content_end(
                             compute_segment_real_end(slots, tracks, arr, (int)advi, chord),
                             real_bar_ticks);
@@ -2324,7 +2349,7 @@ static smf_status_t emit_one_segment_sra1(const stl_slot_t *slots, const stl_tra
      container 2's own call - container 1's walk above is completely
      unaffected. */
 static smf_status_t emit_container_segments_sra1(const stl_slot_t *slots, const stl_track_t *tracks,
-                                                   const char *container_suffix, uint32_t main_lcm,
+                                                   const char *container_suffix, const uint32_t main_bars[4],
                                                    int container2,
                                                    smf_track_t *meta_track,
                                                    part_events_t part_ev[STL_NUM_PARTS],
@@ -2350,7 +2375,7 @@ static smf_status_t emit_container_segments_sra1(const stl_slot_t *slots, const 
                 stl_chord_t chord = STL_CHORD_ORDER[ci];
                 for (ai = 0; ai < STL_ARRANGEMENT_ORDER_COUNT; ai++) {
                     stl_arrangement_t arr = STL_ARRANGEMENT_ORDER[ai];
-                    st = emit_one_segment_sra1(slots, tracks, container_suffix, main_lcm, meta_track,
+                    st = emit_one_segment_sra1(slots, tracks, container_suffix, main_bars, meta_track,
                                                 part_ev, part_used, current_tick, last_marker_tick,
                                                 carry, arr, advi, chord, real_bar_ticks);
                     if (st != SMF_OK) return st;
@@ -2364,11 +2389,11 @@ static smf_status_t emit_container_segments_sra1(const stl_slot_t *slots, const 
     for (advi = 0; advi < 2; advi++) {
         for (ci = 0; ci < STL_CHORD_ORDER_COUNT; ci++) {
             stl_chord_t chord = STL_CHORD_ORDER[ci];
-            st = emit_one_segment_sra1(slots, tracks, container_suffix, main_lcm, meta_track,
+            st = emit_one_segment_sra1(slots, tracks, container_suffix, main_bars, meta_track,
                                         part_ev, part_used, current_tick, last_marker_tick,
                                         carry, STL_ARR_INTRO, advi, chord, real_bar_ticks);
             if (st != SMF_OK) return st;
-            st = emit_one_segment_sra1(slots, tracks, container_suffix, main_lcm, meta_track,
+            st = emit_one_segment_sra1(slots, tracks, container_suffix, main_bars, meta_track,
                                         part_ev, part_used, current_tick, last_marker_tick,
                                         carry, STL_ARR_ENDING, advi, chord, real_bar_ticks);
             if (st != SMF_OK) return st;
@@ -2379,7 +2404,7 @@ static smf_status_t emit_container_segments_sra1(const stl_slot_t *slots, const 
         for (advi = 0; advi < 2; advi++) {
             for (ci = 0; ci < STL_CHORD_ORDER_COUNT; ci++) {
                 stl_chord_t chord = STL_CHORD_ORDER[ci];
-                st = emit_one_segment_sra1(slots, tracks, container_suffix, main_lcm, meta_track,
+                st = emit_one_segment_sra1(slots, tracks, container_suffix, main_bars, meta_track,
                                             part_ev, part_used, current_tick, last_marker_tick,
                                             carry, arr, advi, chord, real_bar_ticks);
                 if (st != SMF_OK) return st;
@@ -2555,7 +2580,7 @@ static const stl_sra1_slot_t STL_SRA1_SLOTS[18] = {
    whatever main_lcm says is exactly how many real bars this Main slot
    spans, by construction. */
 static uint16_t stl_sra1_slot_bars(const stl_file_t *stl, const stl_sra1_slot_t *slot,
-                                    uint32_t main_lcm, uint32_t real_bar_ticks) {
+                                    const uint32_t main_bars[4], uint32_t real_bar_ticks) {
     const stl_slot_t *slots = slot->container2 ? stl->slots2 : stl->slots;
     const stl_track_t *tracks = slot->container2 ? stl->tracks2 : stl->tracks;
     int ci;
@@ -2563,16 +2588,8 @@ static uint16_t stl_sra1_slot_bars(const stl_file_t *stl, const stl_sra1_slot_t 
     if (slot->container2 && !stl->has_variation2) return 0;
 
     if (slot->kind == 2) {
-        /* Main: folded to main_lcm (already real_bar_ticks-unit bars)
-           whenever ANY chord has it. */
-        for (ci = 0; ci < (int)STL_CHORD_ORDER_COUNT; ci++) {
-            int any;
-            compute_segment_bars(slots, tracks, slot->arr, slot->advanced, STL_CHORD_ORDER[ci], &any);
-            if (any) {
-                return (uint16_t)main_lcm;
-            }
-        }
-        return 0;
+        int m_idx = stl_main_slot_index(slot->arr, slot->advanced);
+        return (m_idx >= 0) ? (uint16_t)main_bars[m_idx] : 0;
     }
 
     if (slot->kind == 0) {
@@ -2618,7 +2635,7 @@ static const char *const STL_SRA1_SLOT_NAMES[18] = {
     "IntroC", "EndingC", "IntroD", "EndingD", "FillInE", "Break"
 };
 
-static int stl_sra1_write_metadata(const stl_file_t *stl, smf_track_t *meta_track, uint32_t main_lcm) {
+static int stl_sra1_write_metadata(const stl_file_t *stl, smf_track_t *meta_track, const uint32_t main_bars[4]) {
     uint8_t payload[3 + 21 * 2];
     int bpm = stl_tempo_bpm(stl->tempo_divisor);
     int beat_note_value = 1 << stl->time_sig_den_pow2[0];
@@ -2631,7 +2648,7 @@ static int stl_sra1_write_metadata(const stl_file_t *stl, smf_track_t *meta_trac
     payload[5] = (uint8_t)((unsigned)beat_note_value >> 8); payload[6] = (uint8_t)beat_note_value;
     payload[7] = (uint8_t)((unsigned)beats_per_bar >> 8);   payload[8] = (uint8_t)beats_per_bar;
     for (i = 0; i < 18; i++) {
-        uint16_t bars = stl_sra1_slot_bars(stl, &STL_SRA1_SLOTS[i], main_lcm, real_bar_ticks);
+        uint16_t bars = stl_sra1_slot_bars(stl, &STL_SRA1_SLOTS[i], main_bars, real_bar_ticks);
         payload[9 + i * 2]     = (uint8_t)(bars >> 8);
         payload[9 + i * 2 + 1] = (uint8_t)bars;
     }
@@ -2655,7 +2672,7 @@ static int stl_sra1_write_metadata(const stl_file_t *stl, smf_track_t *meta_trac
         int len = snprintf(text, sizeof(text), "SRA tempo=%dbpm note=%d beats=%d",
                             bpm, beat_note_value, beats_per_bar);
         for (i = 0; i < 18 && len > 0 && (size_t)len < sizeof(text); i++) {
-            uint16_t bars = stl_sra1_slot_bars(stl, &STL_SRA1_SLOTS[i], main_lcm, real_bar_ticks);
+            uint16_t bars = stl_sra1_slot_bars(stl, &STL_SRA1_SLOTS[i], main_bars, real_bar_ticks);
             len += snprintf(text + len, sizeof(text) - (size_t)len, " %s=%u",
                              STL_SRA1_SLOT_NAMES[i], (unsigned)bars);
         }
@@ -2710,12 +2727,12 @@ smf_t *stl_to_smf_sra1(const stl_file_t *stl, stl_status_t *out_status) {
        not the format's fixed 480-tick unit. */
     uint32_t current_tick = PAD_LEADING_BLANK_BAR ? stl_real_bar_ticks(stl) : 0;
     uint32_t last_marker_tick = 0;
-    uint32_t pi, main_lcm = 0;
+    uint32_t pi, main_bars[4] = { 0, 0, 0, 0 };
     smf_status_t st = SMF_OK;
     stl_status_t status = STL_OK;
 
     if (!stl) { if (out_status) *out_status = STL_ERR_ARG; return NULL; }
-    if (!stl_sra1_check(stl, &main_lcm)) {
+    if (!stl_sra1_check(stl, main_bars)) {
         if (out_status) *out_status = STL_ERR_IRREGULAR;
         return NULL;
     }
@@ -2728,24 +2745,22 @@ smf_t *stl_to_smf_sra1(const stl_file_t *stl, stl_status_t *out_status) {
 
     meta_track = stl_build_header(stl, smf);
     if (!meta_track) { smf_free(smf); if (out_status) *out_status = STL_ERR_MEMORY; return NULL; }
-    if (stl_sra1_write_metadata(stl, meta_track, main_lcm)) {
+    if (stl_sra1_write_metadata(stl, meta_track, main_bars)) {
         smf_free(smf); if (out_status) *out_status = STL_ERR_MEMORY; return NULL;
     }
 
     {
         uint32_t real_bar_ticks = stl_real_bar_ticks(stl);
-        st = emit_container_segments_sra1(stl->slots, stl->tracks, "", main_lcm, 0, meta_track,
+        st = emit_container_segments_sra1(stl->slots, stl->tracks, "", main_bars, 0, meta_track,
                                            part_ev, part_used, &current_tick, &last_marker_tick,
                                            real_bar_ticks);
         if (st != SMF_OK) { status = STL_ERR_MEMORY; goto done; }
         if (stl->has_variation2) {
             /* Main-type content never appears in container two (see
                STL_SRA_MAIN_SLOTS above), so its own segments never qualify
-               as "is_main" and main_lcm is irrelevant to this call - passed
-               as 0 for clarity. container2=1 selects this call's own
-               IntroC->EndingC->IntroD->EndingD->FillInE->Break walk order -
-               see emit_container_segments_sra1()'s own comment. */
-            st = emit_container_segments_sra1(stl->slots2, stl->tracks2, " [2]", 0, 1, meta_track,
+               as "is_main" and main_bars is irrelevant to this call - passed
+               as NULL for clarity. */
+            st = emit_container_segments_sra1(stl->slots2, stl->tracks2, " [2]", NULL, 1, meta_track,
                                                part_ev, part_used, &current_tick, &last_marker_tick,
                                                real_bar_ticks);
             if (st != SMF_OK) { status = STL_ERR_MEMORY; goto done; }
