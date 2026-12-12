@@ -44,8 +44,11 @@ static void paint_setup_rows(AppUI *ui, MidiDevice *dev, AppState *app,
     TextOut(hdc, 10, 70, "[O] Ctrl Offset:", 16);
     paint_int(ui, hdc, 160, 70, app->ctrl_offset);
 
-    TextOut(hdc, 10, 90, "[R][V] MIDI CTRL:", 17);
-    paint_str(ui, hdc, 160, 90,
+    TextOut(hdc, 10, 90, "[R][V] Split Key:", 17);
+    paint_int(ui, hdc, 160, 90, app->split_point);
+
+    TextOut(hdc, 10, 110, "[T][B] MIDI CTRL:", 17);
+    paint_str(ui, hdc, 160, 110,
               (dev->ctrl_index >= 0) ? dev->ctrl_caps.szPname : "none");
 }
 
@@ -53,29 +56,29 @@ void ui_paint(AppUI *ui, MidiDevice *dev, AppState *app,
               HDC hdc, SraCore *sra) {
     if (app->status == 1) {
         paint_setup_rows(ui, dev, app, hdc);
-        TextOut(hdc, 10, 110, "[S] START   [F] SAVE & START", 28);
+        TextOut(hdc, 10, 130, "[S] START   [F] SAVE & START", 28);
     } else if (app->status == 2) {
         paint_setup_rows(ui, dev, app, hdc);
-        TextOut(hdc, 10, 110,
+        TextOut(hdc, 10, 130,
                 "Auto-starting in 2s... (Press any key to change setup)", 54);
     } else if (app->status >= 3) {
         char ts_buf[16];
         paint_setup_rows(ui, dev, app, hdc);
 
-        TextOut(hdc, 10, 110, "Chord:", 6);
-        paint_str(ui, hdc, 160, 110, sracore_chord_name(sra));
+        TextOut(hdc, 10, 130, "Chord:", 6);
+        paint_str(ui, hdc, 160, 130, sracore_chord_name(sra));
 
         sprintf(ts_buf, "%d/%d",
                 (int)sracore_beats_per_bar(sra),
                 (int)sracore_note_value(sra));
-        TextOut(hdc, 10, 130, "Time Sig:", 9);
-        paint_str(ui, hdc, 160, 130, ts_buf);
+        TextOut(hdc, 10, 150, "Time Sig:", 9);
+        paint_str(ui, hdc, 160, 150, ts_buf);
 
-        TextOut(hdc, 10, 150, "Tempo:", 6);
-        paint_int(ui, hdc, 160, 150, (int)sracore_tempo(sra));
+        TextOut(hdc, 10, 170, "Tempo:", 6);
+        paint_int(ui, hdc, 160, 170, (int)sracore_tempo(sra));
 
-        TextOut(hdc, 10, 170, "Beat:", 5);
-        paint_str(ui, hdc, 160, 170, sracore_beat_str(sra));
+        TextOut(hdc, 10, 190, "Beat:", 5);
+        paint_str(ui, hdc, 160, 190, sracore_beat_str(sra));
     }
 }
 
@@ -101,8 +104,10 @@ int ui_on_keydown(AppUI *ui, MidiDevice *dev, unsigned int vkey,
         if (app->ctrl_offset == 3) app->ctrl_offset = -2;
         break;
 
-    case 'V': midi_device_select_ctrl(dev, -1); break;
-    case 'R': midi_device_select_ctrl(dev, +1); break;
+    case 'V': if (app->split_point > 1)   app->split_point--; break;
+    case 'R': if (app->split_point < 127) app->split_point++; break;
+    case 'B': midi_device_select_ctrl(dev, -1); break;
+    case 'T': midi_device_select_ctrl(dev, +1); break;
 
     case 'S': start = 1; break;
     case 'F': start = 2; break;

@@ -199,7 +199,7 @@ void sra_check_key_on(SraCore *sra) {
             sra->queue[(sra->que_t - 1 + MAXQUEUE) % MAXQUEUE] = 0x00;
             sra_check_com(sra);
 
-        } else if (note < (SRABYTE)(CMD_UPPERD + sra->offset3 + sra->offset4) &&
+        } else if (note < (SRABYTE)(sra->split_point + sra->offset3 + sra->offset4) &&
                    (sra->mode || sra->start_f || sra->sync_f)) {
             /* chord key: read velocity, suppress it in output queue */
             sra->key_v = sra->queue[(sra->que_t - 1 + MAXQUEUE) % MAXQUEUE];
@@ -247,7 +247,7 @@ void sra_check_key_off(SraCore *sra) {
 
     if (note == (SRABYTE)(CMD_SHIFT + sra->offset)) {
         sra->shift_f = 0;
-    } else if (note < (SRABYTE)(CMD_UPPERD + sra->offset3 + sra->offset4) &&
+    } else if (note < (SRABYTE)(sra->split_point + sra->offset3 + sra->offset4) &&
                (sra->mode || sra->start_f || sra->sync_f)) {
         sra_check_chord(sra, 0);
     }

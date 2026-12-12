@@ -12,12 +12,12 @@
 
 static MidiDevice  g_midi;
 static AppUI       g_ui;
-static AppState    g_app;
+static AppState    g_app = { 0, 0, 0, 60 };
 static SraEngine   g_engine;
 
 static const char *const APP_CLASS = "MyWndClass";
 static const char *const APP_TITLE =
-    "Software-based Real-time Arranger Version 4.25 by ZZ-Denis @ NazoMusic";
+    "Software-based Real-time Arranger Version 4.26 by ZZ-Denis @ NazoMusic";
 
 /* ---- helpers ---- */
 
@@ -39,7 +39,8 @@ static int start_sra_engine(HWND hwnd) {
        return value tells us startup could not complete. */
     err = engine_start(&g_engine,
                        g_app.melody_channel,
-                       12 * g_app.ctrl_offset);
+                       12 * g_app.ctrl_offset,
+                       g_app.split_point);
     if (err) exit(err);
     g_app.status = 3;
     ui_refresh(&g_ui);
@@ -130,7 +131,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev,
     WNDCLASSEX wc;
     HWND       hwnd;
     MSG        msg;
-    RECT       rc = { 0, 0, 500, 200 };
+    RECT       rc = { 0, 0, 500, 220 };
     int        wnd_W;
     int        wnd_H;
 

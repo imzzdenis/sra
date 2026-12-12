@@ -13,6 +13,7 @@ typedef struct {
     int status;          /* 0=no device  1=setup  2=autostart  3=running */
     int melody_channel;  /* 0-15, displayed as 1-16         */
     int ctrl_offset;     /* -2, -1, 0, +1, or +2            */
+    int split_point;     /* 1..127 (default 60 = C4)        */
 } AppState;
 
 /* ------------------------------------------------------------------ */

@@ -6,7 +6,7 @@
 
 /* Load startup configuration from an INI file (`sra.ini` on Linux,
    `srawin.ini` on Windows).
-   Applies `midi_ch`, `ctrl_offset`, and any matched `midi_in` / `midi_out` /
+   Applies `midi_ch`, `ctrl_offset`, `split_point`, and any matched `midi_in` / `midi_out` /
    `midi_ctrl` selections onto `dev` and `app`.
    Returns 1 if both `midi_in` and `midi_out` are non-empty and matched
    available devices (caller should auto-start without interactive setup),

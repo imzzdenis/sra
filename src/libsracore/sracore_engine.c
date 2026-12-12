@@ -659,16 +659,16 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
         sra_select_fill(sra, 2, 2, 3, 1, 1); /* FillInA -> MainB (fallback MainA) */
         return 1;
     case SRA_CMD_FILL_B:
-        /* FillInB -> MainC (if present, else MainA) */
-        sra_select_fill(sra, 4, 4, 7, 1, 0);
+        /* FillInB (fallback FillInA) -> MainC (if present, else MainA) */
+        sra_select_fill(sra, 4, 2, 7, 1, 0);
         return 1;
     case SRA_CMD_FILL_C:
         /* FillInC (fallback FillInA) -> MainD (fallback MainB -> MainA) */
         sra_select_fill(sra, 8, 2, 9, (sra->session_bars[3] > 0 ? 3 : 1), 1);
         return 1;
     case SRA_CMD_FILL_D:
-        /* FillInD (fallback FillInB) -> MainC (fallback MainA) */
-        sra_select_fill(sra, 10, 4, 7, 1, 0);
+        /* FillInD (fallback FillInB -> FillInA) -> MainC (fallback MainA) */
+        sra_select_fill(sra, 10, (sra->session_bars[4] > 0 ? 4 : 2), 7, 1, 0);
         return 1;
     case SRA_CMD_MAIN_A:
         sra_select_main(sra, 1, 1, 0);

@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.25***
-............................12-11-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.26***
+............................12-12-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -53,45 +53,55 @@ SRA Setup Parameters:
                          Use +1 for an 88-key keyboard, or +2 to keep the full
                          keyboard playable (no command keys).
                          For < 61 keys, use -1 (49-key) or -2 (37-key).
+[R][V] Split Key:        Left/right-hand keyboard split MIDI note (1..127,
+                         default 60 = C4; saved as split_point in INI).
+[T][B] MIDI CTRL:        Select optional second MIDI input device for commands.
 
 MIDI Keyboard Command Reference:
-    **[C5 = Middle C]**
+    **[C4 = Middle C]**
 
-    C8  (Shift — same role as the Shift key on a computer keyboard)
-    B7  (Fill to Original)
-    A7  (Fill to Variation)
-    Bb7 (Start)
-    Ab7 (Intro / Ending)
-        Shift + F#7  (Fade Out)
-        Shift + C#7  (Tempo +)
-        Shift + Eb7  (Tempo -)
-        Shift + G7   (Change Mode)
-        Shift + F7   (Toggle M.Bass)
-        Shift + E7   (Toggle Acc.)
-        Shift + D7   (Toggle Acc.Bass)
-        Shift + C7   (Toggle Drum)
-    Shift + B7   (To Original)
-    Shift + A7   (To Variation)
-    Shift + Bb7  (Sync Start)
-   *Shift + Ab7  (Function)
+    C7  (Shift — same role as the Shift key on a computer keyboard)
+    B6  (Fill to Original)
+    A6  (Fill to Variation)
+    Bb6 (Start)
+    Ab6 (Intro / Ending)
+        Shift + F#6  (Fade Out)
+        Shift + C#6  (Tempo +)
+        Shift + Eb6  (Tempo -)
+        Shift + G6   (Change Mode)
+        Shift + F6   (Toggle M.Bass)
+        Shift + E6   (Toggle Acc.)
+        Shift + D6   (Toggle Acc.Bass)
+        Shift + C6   (Toggle Drum)
+    Shift + B6   (To Original)
+    Shift + A6   (To Variation)
+    Shift + Bb6  (Sync Start)
+   *Shift + Ab6  (Function)
 
-   □ The Shift+Ab7 (Function) mode:
-        Press Shift+Ab7 while the rhythm is stopped to enter Function mode.
+   □ The Shift+Ab6 (Function) mode:
+        Press Shift+Ab6 while the rhythm is stopped to enter Function mode.
         In this mode, each key loads a different style file (except Shift,
         Tempo+, Tempo-, Intro/Ending, Fade Out, and Start).
 
-        EX: Shift+Ab7 + C3             Load style36.mid
-        EX: Shift+Ab7 + C#3            Load style37.mid
+        EX: Shift+Ab6 + C2             Load style36.mid
+        EX: Shift+Ab6 + C#2            Load style37.mid
                                        .
                                        .
                                        .
                                        .
-        EX: Shift+Ab7 + Intro/Ending   Toggle MIDI Clock (Start/Stop) output / Reset
-        EX: Shift+Ab7 + Start          Octave shift up (Upper keyboard)
-        EX: Shift+Ab7 + Fade Out       Octave shift down (Upper keyboard)
-        EX: Shift+Ab7 + Tempo+         Transpose +
-        EX: Shift+Ab7 + Tempo-         Transpose -
-        EX: Shift+Ab7 + Shift          Exit the program
+        EX: Shift+Ab6 + Intro/Ending   Toggle MIDI Clock (Start/Stop) output / Reset
+        EX: Shift+Ab6 + Start          Octave shift up (Upper keyboard)
+        EX: Shift+Ab6 + Fade Out       Octave shift down (Upper keyboard)
+        EX: Shift+Ab6 + Tempo+         Transpose +
+        EX: Shift+Ab6 + Tempo-         Transpose -
+        EX: Shift+Ab6 + Shift          Exit the program
+
+New in Version 4.26:
+* Updated libsracore to 1.13:
+  - Allowed Format B Fill B (slot 4) to be 0 (absent), falling back automatically to Fill A (slot 2).
+  - Added configurable split key API (sracore_set_split_point() / sracore_get_split_point(), 1..127, default 60).
+* Configurable Split Key & UI key reassignment:
+  - Added [R][V] Split Key (1..127, default 60; saved as split_point in sra.ini/srawin.ini) to both Linux and Windows setup screens, and moved MIDI CTRL selection from [R][V] to [T][B].
 
 New in Version 4.25:
 * Updated libsracore to 1.12:

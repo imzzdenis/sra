@@ -133,6 +133,10 @@ int sra_load_ini(const char *path, MidiDevice *dev, AppState *app) {
             int off = 0;
             if (ini_parse_int(val, &off) && off >= -2 && off <= 2)
                 app->ctrl_offset = off;
+        } else if (ini_strieq(key, "split_point")) {
+            int sp = 0;
+            if (ini_parse_int(val, &sp) && sp >= 1 && sp <= 127)
+                app->split_point = sp;
         }
     }
     fclose(f);
@@ -253,6 +257,7 @@ int sra_save_ini(const char *path, const MidiDevice *dev, const AppState *app) {
     fprintf(f, "midi_ctrl=%s\n",   ctrl_spec);
     fprintf(f, "midi_ch=%d\n",     app->melody_channel + 1);
     fprintf(f, "ctrl_offset=%d\n", app->ctrl_offset);
+    fprintf(f, "split_point=%d\n", app->split_point);
 
     fclose(f);
     return 1;

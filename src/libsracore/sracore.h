@@ -78,6 +78,13 @@ void     sracore_destroy(SraCore *sra);
    Must be called before sracore_init(). */
 void     sracore_set_channel(SraCore *sra, int channel, int offset);
 
+/* Set left/right-hand keyboard split note (clamped to 1..127, default 60 = C4).
+   Notes strictly below this threshold drive left-hand chord detection;
+   notes at or above it pass through as right-hand melody.
+   May be called before or after sracore_init(). */
+void     sracore_set_split_point(SraCore *sra, int note);
+int      sracore_get_split_point(const SraCore *sra);
+
 /* Install all four callbacks at once. */
 void     sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb);
 

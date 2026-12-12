@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.25***
-............................12-11-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.26***
+............................12-12-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -43,43 +43,53 @@ SRA視窗參數:
                          若你的琴鍵有 88 鍵可使用 +1, 或使用 +2 直接讓鍵盤
                          全區域可彈(不做控制).
                          若你的琴鍵少於 61 鍵, 可使用 -1 (49 鍵) 或 -2 (37 鍵).
+[R][V] Split Key:        左右手分鍵點 MIDI 音高 (1..127, 預設 60 = C4,
+                         小於此鍵進入左手和弦, 大於等於為右手旋律).
+[T][B] MIDI CTRL:        選擇選配的第二組 MIDI 控制輸入裝置.
 
 SRA MIDI鍵盤指令區介紹:
-    **[C5是中央C]**
+    **[C4是中央C]**
 
-    C8(Shift，如同電腦鍵盤shift的用途)
-    B7(Fill to Original)
-    A7(Fill to Variation)
-    Bb7(Start)
-    Ab7(Intro/Ending)
-        Shift+F#7(Fade Out)
-        Shift+C#7(Tempo+)
-        Shift+Eb7(Tempo-)
-        Shift+G7(Change Mode)
-        Shift+F7(S/W M.Bass)
-        Shift+E7(S/W Acc.)
-        Shift+D7(S/W Acc.Bass)
-        Shift+C7(S/W Drum)
-    Shift+B7(To Original)
-    Shift+A7(To Variation)
-    Shift+Bb7(Sync Start)
-   *Shift+Ab7(Function)
-   □特別的Shift+Ab7(Function)功能:
+    C7(Shift，如同電腦鍵盤shift的用途)
+    B6(Fill to Original)
+    A6(Fill to Variation)
+    Bb6(Start)
+    Ab6(Intro/Ending)
+        Shift+F#6(Fade Out)
+        Shift+C#6(Tempo+)
+        Shift+Eb6(Tempo-)
+        Shift+G6(Change Mode)
+        Shift+F6(S/W M.Bass)
+        Shift+E6(S/W Acc.)
+        Shift+D6(S/W Acc.Bass)
+        Shift+C6(S/W Drum)
+    Shift+B6(To Original)
+    Shift+A6(To Variation)
+    Shift+Bb6(Sync Start)
+   *Shift+Ab6(Function)
+   □特別的Shift+Ab6(Function)功能:
         當節奏不起動時按下此兩複合鍵, 系統進入Function
    特別功能, 此時每個單鍵都對應一個節奏檔的開啟(除
    Shift, Tempo+, Tempo-, Intro/Ending, Fadeout, Start 以外).
-   EX: Shift+Ab7+C3    載入style36.mid節奏檔.
-   EX: Shift+Ab7+C#3    載入style37.mid節奏檔.
+   EX: Shift+Ab6+C2    載入style36.mid節奏檔.
+   EX: Shift+Ab6+C#2    載入style37.mid節奏檔.
                        .
                        .
                        .
                        .
-   EX: Shift+Ab7+Intro/Ending  傳送Clock(Start/Stop)的開關/Reset
-   EX: Shift+Ab7+Start   上鍵盤的八度移位.
-   EX: Shift+Ab7+Fadeout 下鍵盤的八度移位.
-   EX: Shift+Ab7+Tempo+  Transpose+
-   EX: Shift+Ab7+Tempo-  Transpose-
-   EX: Shift+Ab7+Shift   離開系統.
+   EX: Shift+Ab6+Intro/Ending  傳送Clock(Start/Stop)的開關/Reset
+   EX: Shift+Ab6+Start   上鍵盤的八度移位.
+   EX: Shift+Ab6+Fadeout 下鍵盤的八度移位.
+   EX: Shift+Ab6+Tempo+  Transpose+
+   EX: Shift+Ab6+Tempo-  Transpose-
+   EX: Shift+Ab6+Shift   離開系統.
+
+4.26版新增功能:
+* libsracore 升級至 1.13 版:
+  - Format B 允許 Fill B (slot 4) 為 0 缺省，並自動回退至 Fill A (slot 2)。
+  - 新增外部設定左右手分鍵點 API (sracore_set_split_point() / sracore_get_split_point()，範圍 1..127，預設 60)。
+* 新增設定畫面 Split Key 與按鍵配置調整:
+  - Linux / Windows 設定畫面新增 [R][V] Split Key (1..127，預設 60，可於 sra.ini/srawin.ini 以 split_point 儲存)，原 MIDI CTRL 改由 [T][B] 切換。
 
 4.25版新增功能:
 * libsracore 升級至 1.12 版:

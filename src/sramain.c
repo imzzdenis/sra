@@ -14,7 +14,7 @@
 
 static MidiDevice g_midi;
 static AppUI      g_ui;
-static AppState   g_app;
+static AppState   g_app = { 0, 0, 0, 60 };
 static SraEngine  g_engine;
 
 /* ---- terminal raw-mode helpers ---- */
@@ -65,7 +65,8 @@ static int start_sra_engine(void) {
        value tells us startup could not complete. */
     err = engine_start(&g_engine,
                        g_app.melody_channel,
-                       12 * g_app.ctrl_offset);
+                       12 * g_app.ctrl_offset,
+                       g_app.split_point);
     if (err) {
         fprintf(stderr, "\nSRA startup failed: Error(%d)\n", err);
         engine_destroy(&g_engine);
@@ -98,7 +99,7 @@ int main(void) {
 
     auto_start = sra_load_ini("sra.ini", &g_midi, &g_app);
     if (auto_start && !g_has_tty) {
-        printf("SRA headless: IN=%s (%s) OUT=%s (%s) CTRL=%s CH=%d OFFSET=%d\n",
+        printf("SRA headless: IN=%s (%s) OUT=%s (%s) CTRL=%s CH=%d OFFSET=%d SPLIT=%d\n",
                g_midi.in_ports[g_midi.in_index].addr,
                g_midi.in_ports[g_midi.in_index].name,
                g_midi.out_ports[g_midi.out_index].addr,
@@ -106,7 +107,8 @@ int main(void) {
                (g_midi.ctrl_index >= 0)
                    ? g_midi.in_ports[g_midi.ctrl_index].addr : "none",
                g_app.melody_channel + 1,
-               g_app.ctrl_offset);
+               g_app.ctrl_offset,
+               g_app.split_point);
         fflush(stdout);
         rc = start_sra_engine();
         if (rc != 0) return rc;

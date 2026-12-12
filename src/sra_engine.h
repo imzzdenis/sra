@@ -44,7 +44,7 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx);
    Returns 0 on success, or the sracore_init() error code — the engine
    no longer terminates the process on a bad style file, so the caller
    must decide what to do (both front ends abort startup). */
-int engine_start(SraEngine *eng, int key_ch, int offset);
+int engine_start(SraEngine *eng, int key_ch, int offset, int split_point);
 
 /* Tear down the engine. */
 void engine_destroy(SraEngine *eng);

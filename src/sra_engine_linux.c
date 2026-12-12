@@ -167,7 +167,7 @@ void engine_init(SraEngine *eng, MidiDevice *midi, void *platform_ctx) {
     pthread_mutex_init(&eng->cs, NULL);
 }
 
-int engine_start(SraEngine *eng, int key_ch, int offset) {
+int engine_start(SraEngine *eng, int key_ch, int offset, int split_point) {
     SraCallbacks cb = {0};
     int err;
 
@@ -182,6 +182,7 @@ int engine_start(SraEngine *eng, int key_ch, int offset) {
 
     sracore_set_callbacks(eng->sra, &cb);
     sracore_set_channel(eng->sra, key_ch, offset);
+    sracore_set_split_point(eng->sra, split_point);
     if ((err = sracore_init(eng->sra)) != 0)
         return err;   /* no threads started; caller reports and exits */
     if (!sracore_load_style(eng->sra, 0))

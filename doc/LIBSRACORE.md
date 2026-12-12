@@ -45,6 +45,8 @@ sracore_destroy(sra);
 | `SraCore *sracore_create(void)` | Allocate and zero-initialize a new `SraCore` instance. Returns `NULL` on out-of-memory. |
 | `void sracore_destroy(SraCore *sra)` | Free all resources owned by `sra`, including the style buffer and rollback snapshot. |
 | `void sracore_set_channel(SraCore *sra, int channel, int offset)` | Set main keyboard MIDI channel (`0..15`, typically `0` or `3`) and control-note semitone offset (`12 * ctrl_offset`). Call before `sracore_init()`. |
+| `void sracore_set_split_point(SraCore *sra, int note)` | Set left/right-hand keyboard split note (clamped to `1..127`, default `60` = C4). Notes strictly below `note` drive chord detection; notes at or above `note` pass through as right-hand melody. Safe to call before or after `sracore_init()`. |
+| `int sracore_get_split_point(const SraCore *sra)` | Return the current split note (`1..127`, default `60`). |
 | `void sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb)` | Install callback pointers and `userdata`. Call before `sracore_init()`. |
 | `int sracore_init(SraCore *sra)` | Allocate internal buffers, load optional `ctrl.cfg`, set default timing (`120 BPM`, `4/4`), reset MIDI state (`sra_reset(sra, 0)`), and seed clock via `on_timer`. Does **not** load any style. Returns `0` on success, `1` on out-of-memory. |
 

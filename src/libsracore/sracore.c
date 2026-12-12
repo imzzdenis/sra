@@ -21,6 +21,7 @@ SraCore *sracore_create(void) {
     sra->acc_bass_vf     = 1;
     sra->drum_vf         = 1;
     sra->fill_switch     = 1;
+    sra->split_point     = CMD_UPPERD;
     strcpy(sra->style_name, "style");
 #if SRA_DEDUP_PC_PB_CC
     {
@@ -43,6 +44,21 @@ void sracore_destroy(SraCore *sra) {
 void sracore_set_channel(SraCore *sra, int channel, int offset) {
     sra->key_ch = channel;
     sra->offset = offset;
+}
+
+void sracore_set_split_point(SraCore *sra, int note) {
+    if (!sra) return;
+    if (note < 1) note = 1;
+    if (note > 127) note = 127;
+    if (sra->split_point != note) {
+        sra->split_point = note;
+        sra->key_on_count = 0;
+        if (sra->style_buf) sra_chord_off(sra);
+    }
+}
+
+int sracore_get_split_point(const SraCore *sra) {
+    return sra ? sra->split_point : CMD_UPPERD;
 }
 
 void sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb) {

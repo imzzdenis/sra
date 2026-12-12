@@ -45,6 +45,8 @@ sracore_destroy(sra);
 | `SraCore *sracore_create(void)` | 配置並清零初始化一個 `SraCore` 實例；記憶體不足回傳 `NULL`。 |
 | `void sracore_destroy(SraCore *sra)` | 釋放所有資源（含節奏緩衝區與回滾備份）。 |
 | `void sracore_set_channel(SraCore *sra, int channel, int offset)` | 設定主旋律 MIDI 通道（`0..15`，實務建議 `0` 或 `3`）與鍵盤控制區半音偏移（`12 * ctrl_offset`）。須於 `sracore_init()` 前呼叫。 |
+| `void sracore_set_split_point(SraCore *sra, int note)` | 設定左右手分鍵點 MIDI 音高（限制於 `1..127`，預設 `60` = C4）。嚴格小於此音高者作為左手和弦偵測，大於等於此音高者作為右手旋律；於 `sracore_init()` 前後皆可呼叫。 |
+| `int sracore_get_split_point(const SraCore *sra)` | 取得目前的分鍵點 MIDI 音高（`1..127`，預設 `60`）。 |
 | `void sracore_set_callbacks(SraCore *sra, const SraCallbacks *cb)` | 安裝回呼函式指標與 `userdata`。須於 `sracore_init()` 前呼叫。 |
 | `int sracore_init(SraCore *sra)` | 配置內部緩衝區、載入選配的 `ctrl.cfg`、設定預設時序（`120 BPM`、`4/4` 拍）、執行 `sra_reset(sra, 0)`，並透過 `on_timer` 初始化時鐘。**不會**載入任何節奏檔。成功回傳 `0`，記憶體不足回傳 `1`。 |
 

@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.12"
+#define SRACORE_VERSION "1.13"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -243,6 +243,7 @@ struct SraCore {
     /* MIDI channel routing */
     int  key_ch;
     int  offset, offset2, offset3, offset4;
+    int  split_point;
 
     /* Key tracking for chord detection */
     SRABYTE key_on[5][2];   /* [slot][0=note, 1=velocity], sorted ascending by note */

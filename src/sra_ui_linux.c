@@ -31,7 +31,7 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
 
     /* ANSI: clear screen, cursor home */
     printf("\033[2J\033[H");
-    printf("Software-based Real-time Arranger v4.25 by ZZ-Denis @ NazoMusic\n");
+    printf("Software-based Real-time Arranger v4.26 by ZZ-Denis @ NazoMusic\n");
     printf("===============================================================\n\n");
 
     if (dev->in_count == 0 && dev->out_count == 0) {
@@ -58,13 +58,14 @@ void ui_print_state(AppUI *ui, MidiDevice *dev, AppState *app) {
 
         printf("  [W/X] Channel : %d   (only 1 or 4)\n", app->melody_channel + 1);
         printf("  [O]   Ctrl Offset: %d\n", app->ctrl_offset);
+        printf("  [R/V] Split Key: %d\n", app->split_point);
         if (dev->ctrl_index >= 0 && dev->ctrl_index < dev->in_count)
-            printf("  [R/V] MIDI CTRL [%d/%d]: %s (%s)\n\n",
+            printf("  [T/B] MIDI CTRL [%d/%d]: %s (%s)\n\n",
                    dev->ctrl_index + 1, dev->in_count,
                    dev->in_ports[dev->ctrl_index].addr,
                    dev->in_ports[dev->ctrl_index].name);
         else
-            printf("  [R/V] MIDI CTRL : none\n\n");
+            printf("  [T/B] MIDI CTRL : none\n\n");
 
         if (app->status == 1) {
             if (in_ok && out_ok)
@@ -129,8 +130,10 @@ int ui_on_keydown(AppUI *ui, MidiDevice *dev, unsigned int ch,
         app->ctrl_offset++;
         if (app->ctrl_offset == 3) app->ctrl_offset = -2;
         break;
-    case 'r': midi_device_select_ctrl(dev, +1); break;
-    case 'v': midi_device_select_ctrl(dev, -1); break;
+    case 'r': if (app->split_point < 127) app->split_point++; break;
+    case 'v': if (app->split_point > 1)   app->split_point--; break;
+    case 't': midi_device_select_ctrl(dev, +1); break;
+    case 'b': midi_device_select_ctrl(dev, -1); break;
     case 's': start = 1; break;
     case 'f': start = 2; break;
     }
