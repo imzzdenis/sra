@@ -1,4 +1,4 @@
-# Software-based Real-time Arranger — Version 4.31
+# Software-based Real-time Arranger — Version 4.32
 
 **12-15-2026 · ZZ-Denis @ NazoMusic**
 
@@ -98,6 +98,11 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab6` + Shift | Toggle On Bass (On/Off) |
 
 ---
+
+## New in 4.32
+
+* Updated `libsracore` to **1.16**:
+  * Fixed `sra_dump_sty()` chord-kind stream desync when `chord_k` changes shortly before the next `chord_grids` boundary by tracking `active_chord_k` across `sra_count_note()`, `sra_dump_sty()`, `SRA_CMD_START`, bar boundaries, and style loading.
 
 ## New in 4.31
 

@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.31***
+***Software-based Real-time Arranger Version 4.32***
 ............................12-15-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -83,6 +83,10 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab6+Tempo+  Transpose+
    EX: Shift+Ab6+Tempo-  Transpose-
    EX: Shift+Ab6+Shift   On Bass 開關切換.
+
+4.32版新增功能:
+* libsracore 升級至 1.16 版:
+  - 修正 sra_dump_sty() 在接近拍格邊界切換和弦類型 (chord_k) 時的串流不同步問題，新增 active_chord_k 追蹤並於 sra_count_note()、SRA_CMD_START、小節邊界與載入節奏時同步。
 
 4.31版新增功能:
 * libsracore 升級至 1.15 版:

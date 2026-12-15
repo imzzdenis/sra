@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.15"
+#define SRACORE_VERSION "1.16"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -339,6 +339,7 @@ struct SraCore {
     SRABYTE          chord_c;          /* chord is sounding */
     SRABYTE          chordd;           /* chord root 0-11 */
     SRABYTE          chord_k;          /* kind: 0=major 1=minor 2=other */
+    SRABYTE          active_chord_k;   /* kind currently walked by sty_index */
     const signed char *chord_v;        /* voicing offset table [12] */
     SRABYTE          bass;             /* bass note 0-11 */
     SRABYTE          bass_o;           /* tracked bass MIDI note */

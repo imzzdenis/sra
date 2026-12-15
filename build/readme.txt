@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.31***
+***Software-based Real-time Arranger Version 4.32***
 ............................12-15-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -95,6 +95,10 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab6 + Tempo+         Transpose +
         EX: Shift+Ab6 + Tempo-         Transpose -
         EX: Shift+Ab6 + Shift          Toggle On Bass (On/Off)
+
+New in Version 4.32:
+* Updated libsracore to 1.16:
+  - Fixed sra_dump_sty() chord-kind stream desync on mid-grid chord_k changes by tracking active_chord_k across sra_count_note(), sra_dump_sty(), SRA_CMD_START, bar boundaries, and style loading.
 
 New in Version 4.31:
 * Updated libsracore to 1.15:

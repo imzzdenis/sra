@@ -94,6 +94,7 @@ int sracore_init(SraCore *sra) {
     sra->chordd  = 0;
     sra->bass    = 0;
     sra->chord_k = 0;
+    sra->active_chord_k = 0;
     /* chord_v set to major voicing (all zeros) by sra_set_chord, but
        we need a valid pointer before any chord is detected */
     {

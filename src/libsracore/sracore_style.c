@@ -1292,6 +1292,7 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
         sra->voice_count = prev_voice_count;
         sra_all_note_off(sra);
         sra->sty_index = -1;
+        sra->active_chord_k = sra->chord_k;
         sra->a_time = sra->b_time = 0;
         sra->last_chord_grid = -1;
         sra->session = 1;

@@ -155,6 +155,7 @@ void sra_count_note(SraCore *sra) {
     /* Replay style events up to the current tick position */
     sra->b_time  = 0;
     sra->sty_index = -1;
+    sra->active_chord_k = sra->chord_k;
 
     while (sra->b_time < sra->a_time) {
         long base = sra->sty_ptr[kind][sess][stime];
@@ -289,7 +290,7 @@ void sra_dump_sty(SraCore *sra) {
     int     note_msg;
     SRABYTE c, d, e;
     SRABYTE *buf  = sra->style_buf;
-    int      kind = (int)sra->chord_k;
+    int      kind = (int)sra->active_chord_k;
     int      sess = (int)sra->session_map[sra->session];
     int      stime= (int)sra->session_time;
     int      i;
@@ -728,6 +729,7 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
             if (!sra->style_loaded) return 0;
             sra_reset(sra, 1);
             sra->sty_index = -1;
+            sra->active_chord_k = sra->chord_k;
             sra->a_time = sra->b_time = 0;
             sra->session_time = 0;
             sra->clock3 = 0;
@@ -1170,6 +1172,7 @@ void sra_step(SraCore *sra) {
         if (sra->session != prev_session) sra->ief2 = 1;
 
         sra->sty_index = -1;
+        sra->active_chord_k = sra->chord_k;
         sra->a_time = sra->b_time = 0;
         sra->last_chord_grid = -1;
     }
