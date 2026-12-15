@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.26***
-............................12-12-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.30***
+............................12-15-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -56,8 +56,8 @@ SRA MIDI鍵盤指令區介紹:
     Bb6(Start)
     Ab6(Intro/Ending)
         Shift+F#6(Fade Out)
-        Shift+C#6(Tempo+)
-        Shift+Eb6(Tempo-)
+        Shift+Eb6(Tempo+)
+        Shift+C#6(Tempo-)
         Shift+G6(Change Mode)
         Shift+F6(S/W M.Bass)
         Shift+E6(S/W Acc.)
@@ -82,7 +82,17 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab6+Fadeout 下鍵盤的八度移位.
    EX: Shift+Ab6+Tempo+  Transpose+
    EX: Shift+Ab6+Tempo-  Transpose-
-   EX: Shift+Ab6+Shift   離開系統.
+   EX: Shift+Ab6+Shift   On Bass 開關切換.
+
+4.30版新增功能:
+* libsracore 升級至 1.14 版:
+  - 新增和弦切換重觸發力度縮放與常用強弱拍百分比表 (含 ACC/ACCBASS 補償比例與最低力度下限保護)。
+  - 修正 sty_filter_note()，將 .STY 非 C 原調和弦統一轉為 C 根音 (0) 模板。
+  - 新增 CC 111 (NTR) 與 CC 112 (High Key) 支援 (sty2mid 小節頭寫入、--gcv 新增 HKey 欄、即時引擎依 NTR/High Key 移調折返，並於 MIDI OUT 過濾)。
+  - 播放中按 SYNC 改為清除和弦並切斷發聲中的 ACC/ACCBASS，鼓組與區段流程持續。
+  - 新增 On Bass 開關切換 (SRA_CMD_TOGGLE_ON_BASS；Function 模式 Shift+Ab6 + Shift 改為切換 On Bass)。
+  - 新增編譯期開關 SRA_STYLE_LOAD_BACKUP (預設 1) 與 STY_FILTER_MEGAVOICE_NOISE (預設 0)。
+  - 新增外層自訂和弦辨識 Hook (on_chord_detect 回呼、sracore_set_chord() 與公開 ChordTypeId)。
 
 4.26版新增功能:
 * libsracore 升級至 1.13 版:

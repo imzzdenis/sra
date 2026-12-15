@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.26***
-............................12-12-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.30***
+............................12-15-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -66,8 +66,8 @@ MIDI Keyboard Command Reference:
     Bb6 (Start)
     Ab6 (Intro / Ending)
         Shift + F#6  (Fade Out)
-        Shift + C#6  (Tempo +)
-        Shift + Eb6  (Tempo -)
+        Shift + Eb6  (Tempo +)
+        Shift + C#6  (Tempo -)
         Shift + G6   (Change Mode)
         Shift + F6   (Toggle M.Bass)
         Shift + E6   (Toggle Acc.)
@@ -90,11 +90,21 @@ MIDI Keyboard Command Reference:
                                        .
                                        .
         EX: Shift+Ab6 + Intro/Ending   Toggle MIDI Clock (Start/Stop) output / Reset
-        EX: Shift+Ab6 + Start          Octave shift up (Upper keyboard)
-        EX: Shift+Ab6 + Fade Out       Octave shift down (Upper keyboard)
+        EX: Shift+Ab6 + Start          Octave shift (Upper keyboard)
+        EX: Shift+Ab6 + Fade Out       Octave shift (Lower keyboard)
         EX: Shift+Ab6 + Tempo+         Transpose +
         EX: Shift+Ab6 + Tempo-         Transpose -
-        EX: Shift+Ab6 + Shift          Exit the program
+        EX: Shift+Ab6 + Shift          Toggle On Bass (On/Off)
+
+New in Version 4.30:
+* Updated libsracore to 1.14:
+  - Added chord-change retrigger velocity scaling with beat strength tables and ACC/ACCBASS floor protection.
+  - Unified .STY non-C source_root parts to C root (0) templates in sty_filter_note().
+  - Added CC 111 (NTR) and CC 112 (High Key) support in sty2mid (--sra 1/2 and --gcv HKey) and real-time engine transposition (filtered from MIDI OUT).
+  - Pressing SYNC during playback now clears the chord and silences ACC/ACCBASS while drums keep playing.
+  - Added On Bass On/Off toggle (SRA_CMD_TOGGLE_ON_BASS; Shift+Ab6 + Shift in Function mode).
+  - Added compile-time switches SRA_STYLE_LOAD_BACKUP (default 1) and STY_FILTER_MEGAVOICE_NOISE (default 0).
+  - Added external chord detection hook (on_chord_detect callback, sracore_set_chord(), public ChordTypeId).
 
 New in Version 4.26:
 * Updated libsracore to 1.13:

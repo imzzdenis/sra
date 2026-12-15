@@ -118,12 +118,61 @@ void sra_chord_on(SraCore *sra) {
 /* ------------------------------------------------------------------ */
 
 void sra_set_chord(SraCore *sra, SRABYTE root, ChordTypeId type) {
-    sra->bass      = sra->key_on[0][0] % 12;
-    sra->chordd    = root % 12;
+    sra->chordd     = root % 12;
+    sra->bass       = sra->on_bass ? (SRABYTE)(sra->key_on[0][0] % 12) : sra->chordd;
     sra->key_change = 1;
     sra_chord_off(sra);
     sra_chord_on(sra);
     apply_chord_type(sra, type);
+}
+
+void sracore_set_chord(SraCore *sra, int root, int bass, ChordTypeId type) {
+    int r, b;
+    if (!sra || (int)type < 0 || type >= CHORD_COUNT) return;
+    r = ((root % 12) + 12) % 12;
+    sra->chordd = (SRABYTE)r;
+    if (!sra->on_bass) {
+        sra->bass = sra->chordd;
+    } else if (bass >= 0) {
+        b = ((bass % 12) + 12) % 12;
+        sra->bass = (SRABYTE)b;
+    } else if (sra->key_on_count > 0) {
+        sra->bass = (SRABYTE)(sra->key_on[0][0] % 12);
+    } else {
+        sra->bass = sra->chordd;
+    }
+    sra->key_change = 1;
+    sra_chord_off(sra);
+    sra_chord_on(sra);
+    apply_chord_type(sra, type);
+}
+
+void sra_refresh_on_bass(SraCore *sra) {
+    char *slash;
+    char notename[4];
+
+    if (!sra->chord_c) return;
+
+    if (sra->on_bass) {
+        sra->bass = (sra->key_on_count > 0)
+                  ? (SRABYTE)(sra->key_on[0][0] % 12)
+                  : sra->chordd;
+    } else {
+        sra->bass = sra->chordd;
+    }
+
+    slash = strchr(sra->chord_name, '/');
+    if (slash) *slash = '\0';
+    if (sra->chordd != sra->bass) {
+        sra_set_note_name(notename, sra->bass);
+        strcat(sra->chord_name, "/");
+        strcat(sra->chord_name, notename);
+    }
+    if (sra->cb.on_chord) sra->cb.on_chord(sra, sra->cb.userdata);
+    if (sra->start_f) {
+        sra->bass_lock = 0;
+        sra_count_note(sra);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -210,11 +259,8 @@ void sra_check_key_on(SraCore *sra) {
     } else {
         /* Function mode: every key is a command or style selector */
         if (note == (SRABYTE)(CMD_SHIFT + sra->offset)) {
-            /* Shift+Func+Shift: the player asked to quit.  This used to
-               go through the error path as code 0 and call exit(); it
-               now has its own channel so the host can shut down in an
-               orderly way. */
-            sra_request_quit(sra);
+            /* Shift+Func+Shift: toggle On Bass (slash-bass chord mode). */
+            sra_exec_command(sra, SRA_CMD_TOGGLE_ON_BASS);
         } else if (note == (SRABYTE)(CMD_FADEOUT + sra->offset)) {
             sra->offset2 = (sra->offset2 == 12) ? -12 : sra->offset2 + 12;
         } else if (note == (SRABYTE)(CMD_START + sra->offset)) {
@@ -259,6 +305,18 @@ void sra_check_key_off(SraCore *sra) {
 
 void sra_make_chord(SraCore *sra) {
     if (!sra->chord_change) return;
+
+    if (sra->cb.on_chord_detect) {
+        SRABYTE notes[sizeof(sra->key_on) / sizeof(sra->key_on[0])];
+        int max_n = (int)(sizeof(notes) / sizeof(notes[0]));
+        int i;
+        for (i = 0; i < sra->key_on_count && i < max_n; i++)
+            notes[i] = sra->key_on[i][0];
+        if (sra->cb.on_chord_detect(sra, notes, i, sra->cb.userdata)) {
+            sra->chord_change = 0;
+            return;
+        }
+    }
 
 #define K(i) sra->key_on[i][0]
 

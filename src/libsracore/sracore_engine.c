@@ -7,6 +7,103 @@
 /* CountNote: re-apply voices for the current session position          */
 /* ------------------------------------------------------------------ */
 
+/* Scale retriggered NoteOn velocity on a chord change using the beat
+   strength table, adding the ACC/ACCBASS correction attenuation only
+   when the trigger lands off-beat (sub_grid != 0). */
+static SRABYTE retrigger_scaled_vel(const SraCore *sra, SRABYTE status, SRABYTE orig_vel) {
+    int beats, grid, beat_index, sub_grid;
+    long total_grids, grids_per_beat;
+    SRABYTE ch, beat_pct;
+    int base_pct, min_vel, floor_vel, vel;
+
+    if (!sra->key_change || orig_vel == 0) return orig_vel;
+
+    ch = (SRABYTE)(status & 0x0f);
+    if (ch == ACCBASS) {
+        base_pct = SRA_RETRIGGER_ACCBASS_PCT;
+        min_vel  = SRA_RETRIGGER_ACCBASS_MIN_VEL;
+    } else {
+        base_pct = SRA_RETRIGGER_ACC_PCT;
+        min_vel  = SRA_RETRIGGER_ACC_MIN_VEL;
+    }
+
+    beats = (sra->beat > 0) ? (int)sra->beat : 4;
+    total_grids = (sra->chord_grids > 0) ? sra->chord_grids : 48L;
+    grids_per_beat = total_grids / beats;
+    if (grids_per_beat < 1) grids_per_beat = 1;
+
+    grid = (sra->last_chord_grid >= 0) ? sra->last_chord_grid : 0;
+    beat_index = grid / (int)grids_per_beat;
+    sub_grid   = grid % (int)grids_per_beat;
+    beat_pct   = sra_beat_strength_pct(beats, beat_index);
+
+    if (sub_grid == 0) {
+        /* On-beat chord change: beat accent only. */
+        vel = ((int)orig_vel * (int)beat_pct) / 100;
+    } else {
+        /* Off-beat / correction chord change: attenuate + beat accent. */
+        vel = ((int)orig_vel * base_pct * (int)beat_pct) / 10000;
+    }
+
+    floor_vel = ((int)orig_vel < min_vel) ? (int)orig_vel : min_vel;
+    if (vel < floor_vel) vel = floor_vel;
+    if (vel > 127) vel = 127;
+    return (SRABYTE)vel;
+}
+
+static SRABYTE transpose_acc_note(const SraCore *sra, SRABYTE ch, SRABYTE d) {
+    d += sra->chord_v[d % 12];
+    if (sra->ntr[ch] == SRA_NTR_ROOT_FIXED) {
+        if (sra->acc_span[ch] < 12) {
+            /* Narrow track (< 1 octave): fold per-note into center +- 6
+               for smooth voice-leading without octave collisions. */
+            int c = (int)sra->acc_center[ch];
+            int x = (int)d + (int)sra->chordd;
+            if (x > c + 6) x -= 12;
+            if (x < c - 6) x += 12;
+            if (x < 0)     x += 12;
+            if (x > 127)   x -= 12;
+            d = (SRABYTE)x;
+        } else {
+            /* Wide track (> 1 octave): parallel shift in [-5, +6]. */
+            int shift = (int)sra->chordd;
+            if (shift > 6) shift -= 12;
+            d = (SRABYTE)((int)d + shift);
+        }
+    } else if (sra->ntr[ch] == SRA_NTR_GUITAR) {
+        /* Guitar open-voicing track: always shift parallel in [-5, +6]. */
+        int shift = (int)sra->chordd;
+        if (shift > 6) shift -= 12;
+        d = (SRABYTE)((int)d + shift);
+    } else {
+        int hk = (sra->high_key[ch] < 12) ? (int)sra->high_key[ch] : 7;
+        d += sra->chordd;
+        if ((int)sra->chordd > hk) d -= 12;
+    }
+    return d;
+}
+
+static SRABYTE transpose_bass_note(const SraCore *sra, SRABYTE d) {
+    if (sra->chordd == sra->bass) {
+        if (d % 12 != 0) d += sra->chord_v[d % 12];
+        if (sra->ntr[ACCBASS] == SRA_NTR_ROOT_FIXED ||
+            sra->ntr[ACCBASS] == SRA_NTR_GUITAR) {
+            int shift = (int)sra->chordd;
+            if (shift > 6) shift -= 12;
+            d = (SRABYTE)((int)d + shift);
+        } else {
+            int hk = (sra->high_key[ACCBASS] < 12)
+                   ? (int)sra->high_key[ACCBASS] : 3;
+            d += sra->chordd;
+            if ((int)sra->chordd > hk) d -= 12;
+        }
+    } else {
+        d = sra->bass + 24;
+    }
+    if (d < 28) d += 12;
+    return d;
+}
+
 void sra_count_note(SraCore *sra) {
     int     i, j;
     int     note_msg;
@@ -48,10 +145,8 @@ void sra_count_note(SraCore *sra) {
                the GCV state carried over from the measure the snapshot
                was taken in. */
             if (sra_is_sustained(sra, c)) {
-                e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
-                d += sra->chord_v[d % 12];
-                d += sra->chordd;
-                if (sra->chordd >= 8) d -= 12;
+                e = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
+                d = transpose_acc_note(sra, (SRABYTE)(c & 0x0f), d);
             }
             sra_inc_voice(sra, c, d, e);
         }
@@ -106,30 +201,25 @@ void sra_count_note(SraCore *sra) {
             if (note_msg) {
                 SRABYTE ch = (SRABYTE)(c & 0x0f);
                 if (sra_is_sustained(sra, ch)) {
-                    e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
-                    d += sra->chord_v[d % 12];
-                    d += sra->chordd;
-                    if (sra->chordd >= 8) d -= 12;
+                    e = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
+                    d = transpose_acc_note(sra, ch, d);
                 } else if (ch == ACCBASS) {
                     e = (SRABYTE)(e * sra->acc_bass_vf * sra->chord_c);
-                    if (sra->chordd == sra->bass) {
-                        if (d % 12 != 0) d += sra->chord_v[d % 12];
-                        d += sra->chordd;
-                        if (sra->chordd >= 4) d -= 12;
-                    } else {
-                        d = sra->bass + 24;
-                    }
-                    if (d < 28) d += 12;
+                    d = transpose_bass_note(sra, d);
                 } else {
                     e = 0;
                 }
                 if (e) sra_inc_voice(sra, c, d, e);
                 else   sra_dec_voice(sra, c, d);
             } else if ((c & 0xb0) == 0xb0) {
-                if (d == 0)  sra->prog_t[c & 0x0f][0] = e;
+                if      (d == 0)  sra->prog_t[c & 0x0f][0] = e;
                 else if (d == 32) sra->prog_t[c & 0x0f][1] = e;
                 else if (d == MIDI_CC_SRA_GCV)
                     sra->gcv[c & 0x0f] = sra_decode_gcv(e);
+                else if (d == MIDI_CC_SRA_NTR)
+                    sra->ntr[c & 0x0f] = sra_decode_ntr(e);
+                else if (d == MIDI_CC_SRA_HIGHKEY)
+                    sra->high_key[c & 0x0f] = sra_decode_highkey(e);
             }
         } else if ((c & 0xc0) == 0xc0) {
             sra->prog_t[c & 0x0f][2] = d;
@@ -183,9 +273,10 @@ void sra_count_note(SraCore *sra) {
     /* Send NoteOn for all unheld new voices. */
     for (j = 0; j < MAXVOICE; j++) {
         if (sra->voice[j][0] != 0x00 && !hold_new[j]) {
+            SRABYTE vel = retrigger_scaled_vel(sra, sra->voice[j][0], sra->voice[j][2]);
             sra_append(sra, sra->voice[j][0]);
             sra_append(sra, sra->voice[j][1]);
-            sra_append(sra, sra->voice[j][2]);
+            sra_append(sra, vel);
         }
     }
 }
@@ -249,20 +340,11 @@ void sra_dump_sty(SraCore *sra) {
                 SRABYTE ch = (SRABYTE)(c & 0x0f);
                 if (ch==ACC1||ch==ACC2||ch==ACC3||
                     ch==ACC4||ch==ACC5||ch==ACC6) {
-                    e  = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
-                    d += sra->chord_v[d % 12];
-                    d += sra->chordd;
-                    if (sra->chordd >= 8) d -= 12;
+                    e = (SRABYTE)(e * sra->acc_vf * sra->chord_c);
+                    d = transpose_acc_note(sra, ch, d);
                 } else if (ch == ACCBASS) {
                     e = (SRABYTE)(e * sra->acc_bass_vf * sra->chord_c);
-                    if (sra->chordd == sra->bass) {
-                        if (d % 12 != 0) d += sra->chord_v[d % 12];
-                        d += sra->chordd;
-                        if (sra->chordd >= 4) d -= 12;
-                    } else {
-                        d = sra->bass + 24;
-                    }
-                    if (d < 28) d += 12;
+                    d = transpose_bass_note(sra, d);
                     if (sra->bass_lock == 0 && e) {
                         sra->bass_o = d;
                         d = sra->bass + 24;
@@ -295,6 +377,10 @@ void sra_dump_sty(SraCore *sra) {
                        consults it, and a format A style never contains
                        one. */
                     sra->gcv[c & 0x0f] = sra_decode_gcv(e);
+                } else if (d == MIDI_CC_SRA_NTR) {
+                    sra->ntr[c & 0x0f] = sra_decode_ntr(e);
+                } else if (d == MIDI_CC_SRA_HIGHKEY) {
+                    sra->high_key[c & 0x0f] = sra_decode_highkey(e);
                 }
                 else if (d == 0x0b) {
                     /* Fade Out drives Expression (CC 11) itself.  The
@@ -383,7 +469,8 @@ static const char *const SRA_CMD_CANONICAL[SRA_CMD_COUNT] = {
     "SET_TEMPO",
     "FUNC_MODE_ON",
     "FUNC_MODE_OFF",
-    "QUIT"
+    "QUIT",
+    "TOGGLE_ON_BASS"
 };
 
 typedef struct {
@@ -469,8 +556,33 @@ static const SraCmdAlias SRA_CMD_ALIASES[] = {
     { "FUNC_ON",            SRA_CMD_FUNC_MODE_ON },
     { "FUNC_MODE_OFF",      SRA_CMD_FUNC_MODE_OFF },
     { "FUNC_OFF",           SRA_CMD_FUNC_MODE_OFF },
-    { "QUIT",               SRA_CMD_QUIT }
+    { "QUIT",               SRA_CMD_QUIT },
+    { "TOGGLE_ON_BASS",     SRA_CMD_TOGGLE_ON_BASS },
+    { "ON_BASS",            SRA_CMD_TOGGLE_ON_BASS }
 };
+
+/* Common meter accent tables (percentage of base velocity, 0-based beat index).
+   Strong beat (beat 0) = 100%, secondary strong beat = 85%, weak beats = 60-70%. */
+const SRABYTE SRA_BEAT_STRENGTH_2[2] = { 100, 70 };
+const SRABYTE SRA_BEAT_STRENGTH_3[3] = { 100, 68, 62 };
+const SRABYTE SRA_BEAT_STRENGTH_4[4] = { 100, 70, 85, 70 };
+const SRABYTE SRA_BEAT_STRENGTH_6[6] = { 100, 65, 60, 85, 65, 60 };
+
+SRABYTE sra_beat_strength_pct(int beats_per_bar, int beat_index) {
+    if (beats_per_bar <= 0) return 100;
+    beat_index %= beats_per_bar;
+    if (beat_index < 0) beat_index += beats_per_bar;
+    switch (beats_per_bar) {
+    case 2: return SRA_BEAT_STRENGTH_2[beat_index];
+    case 3: return SRA_BEAT_STRENGTH_3[beat_index];
+    case 4: return SRA_BEAT_STRENGTH_4[beat_index];
+    case 6: return SRA_BEAT_STRENGTH_6[beat_index];
+    default:
+        if (beat_index == 0) return 100;
+        if ((beats_per_bar & 1) == 0 && beat_index == beats_per_bar / 2) return 85;
+        return 70;
+    }
+}
 
 static int sra_strieq(const char *a, const char *b) {
     while (*a && *b) {
@@ -634,6 +746,15 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
         if (!sra->start_f) {
             sra->sync_f = 1;
             sra_chord_off(sra);
+        } else {
+            /* While playing, SYNC clears the active chord (muting ACC/BASS
+               and clearing the UI chord name) while rhythm/drums keep running. */
+            sra_chord_off(sra);
+            sra->key_on_count = 0;
+            sra->chord_c = 0;
+            strcpy(sra->chord_name, "");
+            if (sra->cb.on_chord) sra->cb.on_chord(sra, sra->cb.userdata);
+            sra_count_note(sra);
         }
         return 1;
     case SRA_CMD_INTRO_ENDING_A:
@@ -713,6 +834,10 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
         return 1;
     case SRA_CMD_TOGGLE_FILL_SWITCH:
         sra->fill_switch = 1 - sra->fill_switch;
+        return 1;
+    case SRA_CMD_TOGGLE_ON_BASS:
+        sra->on_bass = 1 - sra->on_bass;
+        sra_refresh_on_bass(sra);
         return 1;
     case SRA_CMD_RESET:
         sra_reset(sra, 0);

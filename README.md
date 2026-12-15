@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.26
+# Software-based Real-time Arranger — Version 4.30
 
-**12-12-2026 · ZZ-Denis @ NazoMusic**
+**12-15-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -68,8 +68,8 @@ All source code in this project is licensed under the **AGPLv3**
 | `Bb6` | Start |
 | `Ab6` | Intro / Ending |
 | `Shift + F#6` | Fade Out |
-| `Shift + C#6` | Tempo + |
-| `Shift + Eb6` | Tempo − |
+| `Shift + Eb6` | Tempo + |
+| `Shift + C#6` | Tempo − |
 | `Shift + G6` | Change Mode |
 | `Shift + F6` | Toggle M.Bass |
 | `Shift + E6` | Toggle Acc. |
@@ -91,13 +91,25 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab6` + `C#2` | Load `style37.mid` |
 | *(and so on…)* | |
 | `Shift+Ab6` + Intro/Ending | Toggle MIDI Clock (Start/Stop) output / Reset |
-| `Shift+Ab6` + Start | Octave shift up (Upper keyboard) |
-| `Shift+Ab6` + Fade Out | Octave shift down (Upper keyboard) |
+| `Shift+Ab6` + Start | Octave shift (Upper keyboard) |
+| `Shift+Ab6` + Fade Out | Octave shift (Lower keyboard) |
 | `Shift+Ab6` + Tempo+ | Transpose + |
 | `Shift+Ab6` + Tempo− | Transpose − |
-| `Shift+Ab6` + Shift | Exit the program |
+| `Shift+Ab6` + Shift | Toggle On Bass (On/Off) |
 
 ---
+
+## New in 4.30
+
+* Updated `libsracore` to **1.14**:
+  * Added chord-change retrigger velocity scaling (`SRA_BEAT_STRENGTH_2/3/4/6`, `sra_beat_strength_pct()`, `SRA_RETRIGGER_ACC_PCT` / `SRA_RETRIGGER_ACCBASS_PCT`, and minimum velocity floors) in `sra_count_note()`.
+  * Unified `.STY` non-C `source_root` parts to C root (`0`) templates in `sty_filter_note()`.
+  * Added `CC 111` (NTR) and `CC 112` (High Key) support across `sty2mid` (`--sra 1/2` bar heads and `--gcv` `HKey` column) and real-time engine transposition (`transpose_acc_note()` / `transpose_bass_note()`, filtered from MIDI OUT).
+  * Pressing `SRA_CMD_SYNC_START` during playback now clears the active chord and cuts sustaining ACC/ACCBASS notes while keeping drums and section playback running.
+  * Added On Bass On/Off toggle (`SRA_CMD_TOGGLE_ON_BASS`, `SraStatus.on_bass`, `sra_refresh_on_bass()`); `Shift+Ab6 + Shift` in keyboard Function mode now toggles On Bass.
+  * Added compile-time switch `SRA_STYLE_LOAD_BACKUP` (default `1`; `0` skips backup allocation and clears/stops on load failure).
+  * Added external chord detection hook (`on_chord_detect` callback, `sracore_set_chord()`, public `ChordTypeId`).
+  * Added compile-time switch `STY_FILTER_MEGAVOICE_NOISE` (default `0`; `1` filters MegaVoice `Bank MSB == 8` high trigger notes `>= 84`).
 
 ## New in 4.26
 

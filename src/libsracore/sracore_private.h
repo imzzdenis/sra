@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SRACORE_VERSION "1.13"
+#define SRACORE_VERSION "1.14"
 
 /* ------------------------------------------------------------------ */
 /* Sizes / limits                                                        */
@@ -35,6 +35,28 @@
    Higher values produce coarser beat subdivisions. */
 #ifndef SRA_CHORD_GRID_DIVISOR
 #define SRA_CHORD_GRID_DIVISOR 2
+#endif
+
+/* Velocity scaling percentages for notes retriggered on a chord change. */
+#ifndef SRA_RETRIGGER_ACC_PCT
+#define SRA_RETRIGGER_ACC_PCT     60
+#endif
+#ifndef SRA_RETRIGGER_ACCBASS_PCT
+#define SRA_RETRIGGER_ACCBASS_PCT 80
+#endif
+
+/* Minimum MIDI velocity (0-127) floor for retriggered notes. */
+#ifndef SRA_RETRIGGER_ACC_MIN_VEL
+#define SRA_RETRIGGER_ACC_MIN_VEL     35
+#endif
+#ifndef SRA_RETRIGGER_ACCBASS_MIN_VEL
+#define SRA_RETRIGGER_ACCBASS_MIN_VEL 45
+#endif
+
+/* 1 = allocate SraStyleBackup so failed style loads restore the previous
+   style; 0 = skip backup allocation and clear/stop the style on load failure. */
+#ifndef SRA_STYLE_LOAD_BACKUP
+#define SRA_STYLE_LOAD_BACKUP 1
 #endif
 #define MAXVOICE   64
 /* Holds up to 18 sections x 3 chords simultaneously when a format B
@@ -104,16 +126,34 @@
    be shared across the three, like the MIDI_CC_* defines in those
    files.  All three must be changed together.  The number was 102
    until 2026-11-27; see stl.c's own copy for why it moved. */
-#define MIDI_CC_SRA_GCV 110u
+#define MIDI_CC_SRA_GCV     110u
+#define MIDI_CC_SRA_NTR     111u
+#define MIDI_CC_SRA_HIGHKEY 112u
 
 #define SRA_GCV_OFF       0  /* 0..42:   non-sustained */
 #define SRA_GCV_HOLD      1  /* 43..84:  sustained, hold matching actual pitch */
 #define SRA_GCV_RETRIGGER 2  /* 85..127: sustained, retrigger on chord change */
 
+#define SRA_NTR_ROOT_TRANS 0 /* 0..42:   transpose with root + high_key */
+#define SRA_NTR_ROOT_FIXED 1 /* 43..84:  keep register (nearest octave, ignore high_key) */
+#define SRA_NTR_GUITAR     2 /* 85..127: guitar track (currently plays as Root Fixed) */
+
+#define SRA_HIGHKEY_DEFAULT 0xFF /* unset / >= 12: use SRA default (7 ACC, 3 ACCBASS) */
+
 static inline SRABYTE sra_decode_gcv(SRABYTE val) {
     if (val < 43) return SRA_GCV_OFF;
     if (val < 85) return SRA_GCV_HOLD;
     return SRA_GCV_RETRIGGER;
+}
+
+static inline SRABYTE sra_decode_ntr(SRABYTE val) {
+    if (val < 43) return SRA_NTR_ROOT_TRANS;
+    if (val < 85) return SRA_NTR_ROOT_FIXED;
+    return SRA_NTR_GUITAR;
+}
+
+static inline SRABYTE sra_decode_highkey(SRABYTE val) {
+    return (val < 12) ? val : (SRABYTE)SRA_HIGHKEY_DEFAULT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -138,20 +178,6 @@ static inline SRABYTE sra_decode_gcv(SRABYTE val) {
 #define CMD_UPPERD      60
 #define CMD_INCPATCH    23
 #define CMD_DECPATCH    21
-
-/* ------------------------------------------------------------------ */
-/* Chord type identifiers (index into CHORD_TABLE in sracore_chord.c)   */
-/* ------------------------------------------------------------------ */
-typedef enum {
-    CHORD_X = 0,
-    CHORD_X6, CHORD_X7, CHORD_XMAJ7, CHORD_X9, CHORD_XADD9, CHORD_XMAJ9,
-    CHORD_XSUS4, CHORD_X7SUS4,
-    CHORD_XM, CHORD_XM6, CHORD_XM7, CHORD_XM9, CHORD_XMADD9,
-    CHORD_XMSUS4, CHORD_XM7SUS4,
-    CHORD_XAUG, CHORD_XDIM, CHORD_XDIM7, CHORD_XM75B,
-    CHORD_XSUS, CHORD_X7SUS,
-    CHORD_COUNT
-} ChordTypeId;
 
 /* ------------------------------------------------------------------ */
 /* Style file formats                                                    */
@@ -234,6 +260,10 @@ typedef struct {
     SRABYTE style_buf[STYLESIZE];
     SraStyleFormat style_format;
     SRABYTE gcv[16];
+    SRABYTE ntr[16];
+    SRABYTE high_key[16];
+    SRABYTE acc_center[16];
+    SRABYTE acc_span[16];
 } SraStyleBackup;
 
 /* ------------------------------------------------------------------ */
@@ -312,6 +342,7 @@ struct SraCore {
     const signed char *chord_v;        /* voicing offset table [12] */
     SRABYTE          bass;             /* bass note 0-11 */
     SRABYTE          bass_o;           /* tracked bass MIDI note */
+    SRABYTE          on_bass;          /* 1 = slash bass enabled, 0 = root only */
     int              bass_lock;
 
     /* Part on/off flags */
@@ -366,6 +397,10 @@ struct SraCore {
        (sra_make_session_note()) and during playback
        (sra_count_note()/sra_dump_sty()). */
     SRABYTE gcv[16];
+    SRABYTE ntr[16];        /* SRA_NTR_ROOT_TRANS / FIXED / GUITAR */
+    SRABYTE high_key[16];   /* 0..11 (C..B) or SRA_HIGHKEY_DEFAULT */
+    SRABYTE acc_center[16]; /* mean NoteOn pitch per channel in loaded style */
+    SRABYTE acc_span[16];   /* max - min NoteOn pitch per channel (0xFF=none) */
 
     /* Style rollback (NULL if the snapshot could not be allocated) */
     SraStyleBackup *backup;
@@ -411,6 +446,7 @@ void sra_request_quit(SraCore *sra);
 void sra_chord_off(SraCore *sra);
 void sra_chord_on(SraCore *sra);
 void sra_set_chord(SraCore *sra, SRABYTE root, ChordTypeId type);
+void sra_refresh_on_bass(SraCore *sra);
 void sra_check_key_on(SraCore *sra);
 void sra_check_key_off(SraCore *sra);
 void sra_check_chord(SraCore *sra, int vel);
@@ -418,6 +454,14 @@ void sra_make_chord(SraCore *sra);
 int  sra_comp_chord(SraCore *sra, int n,
                     SRABYTE a, SRABYTE b, SRABYTE c, SRABYTE d, SRABYTE e);
 void sra_set_note_name(char *buf, SRABYTE note);
+
+/* sracore_engine.c */
+/* Common per-beat accent percentage tables (100 = strong downbeat) */
+extern const SRABYTE SRA_BEAT_STRENGTH_2[2];
+extern const SRABYTE SRA_BEAT_STRENGTH_3[3];
+extern const SRABYTE SRA_BEAT_STRENGTH_4[4];
+extern const SRABYTE SRA_BEAT_STRENGTH_6[6];
+SRABYTE sra_beat_strength_pct(int beats_per_bar, int beat_index);
 
 /* sracore_style.c */
 void sra_set_clock(SraCore *sra);

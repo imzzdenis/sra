@@ -211,6 +211,13 @@
    NTR-dispatch of any kind yet to gate. */
 #define CONVERT_GUITAR_TRACK 1
 
+/* 1 = drop MegaVoice (Bank MSB 8) SFX/noise trigger notes (raw note >= 84)
+   during --sra 1/2 conversion so GM/GS soundfonts do not play piercing
+   high pitches; 0 = keep all notes verbatim (default). */
+#ifndef STY_FILTER_MEGAVOICE_NOISE
+#define STY_FILTER_MEGAVOICE_NOISE 0
+#endif
+
 #define MIDI_CC_BANK_SELECT_MSB 0u
 #define MIDI_CC_MODULATION      1u
 #define MIDI_CC_VOLUME          7u
@@ -234,6 +241,14 @@
 #define MIDI_CC_SRA_GCV_OFF       0u
 #define MIDI_CC_SRA_GCV_HOLD     64u
 #define MIDI_CC_SRA_GCV_ON      127u
+
+#define MIDI_CC_SRA_NTR         111u
+#define MIDI_CC_SRA_NTR_TRANS     0u
+#define MIDI_CC_SRA_NTR_FIXED    64u
+#define MIDI_CC_SRA_NTR_GUITAR  127u
+
+#define MIDI_CC_SRA_HIGHKEY     112u
+#define MIDI_CC_SRA_HIGHKEY_DEFAULT 127u
 
 static uint8_t sty_gcv_for_rtr(uint8_t rtr) {
     if (rtr == 1 || rtr == 2) return (uint8_t)MIDI_CC_SRA_GCV_HOLD;
@@ -814,18 +829,10 @@ static uint8_t sty_filter_guitar_note(uint8_t source_note, sty_filter_chord_t ta
    so the note passes through completely unmodified.
 
    Implements the 5-step design - ported from doc/ProcNTT_C.c's own reference
-   transpose_from_c_root() algorithm, using sty_ntt_tb.h's 6 tables, with
-   one interpretive choice worth flagging explicitly: ProcNTT_C.c takes
-   an explicit target root parameter, but this library's x3-chord
-   convention never changes KEY, only CHORD QUALITY (Major/minor/7th at
-   whatever root the style was authored in) - so the target root used
-   throughout is always casm->source_root, never a different value. This
-   also makes STEP3's own "source chord == target chord -> no
-   processing" case fall out for free, rather than needing its own
-   special-cased branch: every NTT_*_TABLE's [x][x] row is the identity
-   mapping (verified by inspection of sty_ntt_tb.h - row 0's [0x00][0x00]
-   entry is {0,1,2,...,11}), so looking up the same chord on both sides
-   already yields rel_tgt == rel_src, i.e. zero adjustment.
+   transpose_from_c_root() algorithm, using sty_ntt_tb.h's 6 tables.
+   SRA's x3-chord convention requires every converted template (Major/
+   minor/7th) to be rooted at C (target_root = 0), so any style
+   authored in a non-C source_root is transposed to C here as well.
 
    STEP 4 (Guitar NTR) is implemented via sty_filter_guitar_note() - see
    its own comment for the fixed-voicing lookup ported from
@@ -896,18 +903,22 @@ static sty_filter_result_t sty_filter_note(const sty_casm_entry_t *casm,
             if (rg->ntr == 1 && ntt_masked == 0) return out;
 
             {
-                uint8_t rel_src = (uint8_t)(((note % 12) + 12) % 12);
+                /* For NTR == 0 (Root Trans), STEP 2 already subtracted source_root,
+                   so `note` is already C-rooted; for NTR == 1 (Root Fixed), compute
+                   the interval relative to source_root before looking up NTT, then
+                   shift to target_root = 0 (C). */
+                uint8_t rel_src = (rg->ntr == 0)
+                    ? (uint8_t)(((note % 12) + 12) % 12)
+                    : (uint8_t)((((note - (int)casm->source_root) % 12) + 12) % 12);
                 uint8_t rel_tgt = sty_filter_ntt_lookup(rg->ntt, casm->source_chord_type, tgt_chord, rel_src);
                 if (rg->ntr == 0) {
                     int ntt_diff = (int)rel_tgt - (int)rel_src;
-                    int root_shift = (int)casm->source_root;
                     if (ntt_diff > 6) ntt_diff -= 12;
                     if (ntt_diff < -6) ntt_diff += 12;
-                    if (casm->source_root > rg->high_key) root_shift -= 12;
-                    note = note + root_shift + ntt_diff;
-                } else { /* ntr == 1, Root Fixed */
-                    int target_pc = ((int)casm->source_root + (int)rel_tgt) % 12;
-                    int fixed_diff = target_pc - (int)rel_src;
+                    note = note + ntt_diff;
+                } else { /* ntr == 1, Root Fixed -> target_root = 0 (C) */
+                    int src_pc = ((note % 12) + 12) % 12;
+                    int fixed_diff = (int)rel_tgt - src_pc;
                     if (fixed_diff > 6) fixed_diff -= 12;
                     if (fixed_diff < -6) fixed_diff += 12;
                     note = note + fixed_diff;
@@ -1009,9 +1020,11 @@ static int copy_range(const smf_track_t *src, uint32_t range_start, uint32_t ran
                        smf_track_t *meta_track, uint32_t *meta_prev_tick,
                        const sty_casm_entry_t *casm_row, sty_filter_chord_t target_chord,
                        int mute_missing_casm,
-                       unsigned char note_open[][128], int close_at_end) {
+                       unsigned char note_open[][128], int close_at_end,
+                       uint16_t megavoice_mask) {
     uint32_t abs_tick = 0;
     uint32_t i;
+    uint16_t mv_mask = megavoice_mask;
 
     for (i = 0; i < src->count; i++) {
         const smf_event_t *e = &src->events[i];
@@ -1031,6 +1044,18 @@ static int copy_range(const smf_track_t *src, uint32_t range_start, uint32_t ran
                 uint8_t out_data0 = e->data[0];
                 if (!convert_manual && canon < 8) continue;
                 if (drop_sub_rhythm && canon == 8) continue;
+                if (hi == 0xB0 && e->data[0] == 0) {
+                    if (e->data[1] == 8) mv_mask |= (uint16_t)(1u << out_ch);
+                    else                 mv_mask &= (uint16_t)~(1u << out_ch);
+                }
+#if STY_FILTER_MEGAVOICE_NOISE
+                if ((hi == 0x90 || hi == 0x80) &&
+                    (mv_mask & (uint16_t)(1u << out_ch)) &&
+                    e->data[0] >= 84)
+                    continue;
+#else
+                (void)mv_mask;
+#endif
                 if (casm_row && (hi == 0x90 || hi == 0x80)) {
                     int is_drum = (canon == 8 || canon == 9);
                     sty_filter_result_t fr = sty_filter_note(&casm_row[ch], target_chord, e->data[0],
@@ -1274,7 +1299,7 @@ static smf_t *sty_build_header(const sty_file_t *sty, smf_status_t *out_status,
         if (copy_range(sty->midi->tracks[0], 0, sty->setup_end_tick, 0, setup_remap,
                        sty->channel_remap[0], convert_manual, final_remap && !CONVERT_SUB_RHYTHM_EVENTS,
                        chans, meta_track, meta_prev_tick, NULL, STY_FILTER_CHORD_MAJOR, 0,
-                       note_open, 1)) {
+                       note_open, 1, 0)) {
             status = SMF_ERR_MEMORY; goto fail;
         }
     }
@@ -1349,7 +1374,7 @@ static smf_status_t sty_emit_order(const sty_file_t *sty, const sty_section_t *o
             memset(note_open, 0, sizeof(note_open));
             if (copy_range(src, r->start_tick, r->end_tick, *current_tick, sty->channel_remap[idx],
                            sty->channel_remap[idx], 1, 0, chans, meta_track, meta_prev_tick,
-                           NULL, STY_FILTER_CHORD_MAJOR, 0, note_open, 1)) {
+                           NULL, STY_FILTER_CHORD_MAJOR, 0, note_open, 1, 0)) {
                 return SMF_ERR_MEMORY;
             }
         }
@@ -1643,9 +1668,8 @@ static int sra1_push_expression_fill(chan_events_t *c, uint32_t tick, uint8_t ch
    on and off at the same tick on different channels (the RTR rule
    above is per output channel), so that was real data loss. A Control
    Change carries its channel in the status byte. */
-static int sra1_push_gcv(chan_events_t *c, uint32_t tick, uint8_t ch, uint8_t val) {
-    return chan_push(c, tick, (uint8_t)(0xB0 | ch),
-                     (uint8_t)MIDI_CC_SRA_GCV, val, 2);
+static int sra1_push_sra_cc(chan_events_t *c, uint32_t tick, uint8_t ch, uint8_t cc, uint8_t val) {
+    return chan_push(c, tick, (uint8_t)(0xB0 | ch), cc, val, 2);
 }
 
 /* Per (output channel, bar) snapshot within one section's own source
@@ -2006,13 +2030,29 @@ static smf_status_t sty_emit_order_filled(const sty_file_t *sty, const sty_secti
                     }
                     if (SRA1_INCLUDE_GCV_PER_BAR) {
                         uint8_t gcv_val = (uint8_t)MIDI_CC_SRA_GCV_OFF;
+                        uint8_t ntr_val = (uint8_t)MIDI_CC_SRA_NTR_TRANS;
+                        uint8_t hk_val  = (uint8_t)MIDI_CC_SRA_HIGHKEY_DEFAULT;
                         uint8_t src_ch = casm_src_for_output[c];
                         if (src_ch != 0xFF) {
                             const sty_casm_entry_t *e = &sty->casm[idx][src_ch];
-                            if (e->present)
+                            if (e->present) {
                                 gcv_val = sty_gcv_for_rtr(e->range_mid.rtr);
+                                ntr_val = (e->range_mid.ntr == 2)
+                                        ? (uint8_t)MIDI_CC_SRA_NTR_GUITAR
+                                        : (e->range_mid.ntr == 1)
+                                        ? (uint8_t)MIDI_CC_SRA_NTR_FIXED
+                                        : (uint8_t)MIDI_CC_SRA_NTR_TRANS;
+                                hk_val  = (e->range_mid.high_key < 12)
+                                        ? e->range_mid.high_key
+                                        : (uint8_t)MIDI_CC_SRA_HIGHKEY_DEFAULT;
+                            }
                         }
-                        if (sra1_push_gcv(&chans[c], bar_tick, (uint8_t)c, gcv_val)) {
+                        if (sra1_push_sra_cc(&chans[c], bar_tick, (uint8_t)c,
+                                             (uint8_t)MIDI_CC_SRA_GCV, gcv_val) ||
+                            sra1_push_sra_cc(&chans[c], bar_tick, (uint8_t)c,
+                                             (uint8_t)MIDI_CC_SRA_NTR, ntr_val) ||
+                            sra1_push_sra_cc(&chans[c], bar_tick, (uint8_t)c,
+                                             (uint8_t)MIDI_CC_SRA_HIGHKEY, hk_val)) {
                             free(cells); return SMF_ERR_MEMORY;
                         }
                     }
@@ -2029,14 +2069,21 @@ static smf_status_t sty_emit_order_filled(const sty_file_t *sty, const sty_secti
                    bar_src_start back to r->start_tick again, so nothing
                    can legitimately continue past here - same boundary
                    stl.c's own per-segment clip applies at. */
-                if (copy_range(src, bar_src_start, bar_src_end, bar_tick, remap, canonical,
-                               CONVERT_MANUAL_CHANNEL_EVENTS, !CONVERT_SUB_RHYTHM_EVENTS,
-                               chans, meta_track, meta_prev_tick,
-                               sty->casm[idx], target_chord,
-                               (idx >= STY_SEC_FILL_AA && idx <= STY_SEC_FILL_BA),
-                               note_open, b == num_bars - 1)) {
-                    free(cells);
-                    return SMF_ERR_MEMORY;
+                {
+                    uint16_t bar_mv_mask = 0;
+                    for (c = 0; c < 16; c++) {
+                        if (cells[c * num_bars + b].state.bank_msb == 8)
+                            bar_mv_mask |= (uint16_t)(1u << c);
+                    }
+                    if (copy_range(src, bar_src_start, bar_src_end, bar_tick, remap, canonical,
+                                   CONVERT_MANUAL_CHANNEL_EVENTS, !CONVERT_SUB_RHYTHM_EVENTS,
+                                   chans, meta_track, meta_prev_tick,
+                                   sty->casm[idx], target_chord,
+                                   (idx >= STY_SEC_FILL_AA && idx <= STY_SEC_FILL_BA),
+                                   note_open, b == num_bars - 1, bar_mv_mask)) {
+                        free(cells);
+                        return SMF_ERR_MEMORY;
+                    }
                 }
             }
         }
@@ -2438,11 +2485,11 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
           "僅 format B 生效。\n\n", f);
 
     fputs("逐區段明細\n", f);
-    gcv_rule(f, '-', 88);
+    gcv_rule(f, '-', 93);
     gcv_pad(f, "部位", 7);   gcv_pad(f, "ch", 5);    gcv_pad(f, "style part", 19);
     gcv_pad(f, "src", 5);    gcv_pad(f, "Root", 6);  gcv_pad(f, "Chord", 11);
     gcv_pad(f, "Mute", 6);   gcv_pad(f, "NTR", 6);   gcv_pad(f, "NTT", 6);
-    gcv_pad(f, "RTR", 6);    gcv_pad(f, "GCV", 5);
+    gcv_pad(f, "HKey", 6);   gcv_pad(f, "RTR", 6);   gcv_pad(f, "GCV", 5);
     fputs("RTR 意義\n", f);
 
     for (pi = 0; pi < 6; pi++) {
@@ -2510,7 +2557,7 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
                 gcv_pad(f, "-", 5);
                 gcv_pad(f, "--", 6); gcv_pad(f, "--", 11); gcv_pad(f, "---", 6);
                 gcv_pad(f, "--", 6); gcv_pad(f, "--", 6);  gcv_pad(f, "--", 6);
-                gcv_pad(f, "Off", 5);
+                gcv_pad(f, "--", 6); gcv_pad(f, "Off", 5);
                 if (rnotes > 0) {
                     int is_mf = (idx >= STY_SEC_FILL_AA && idx <= STY_SEC_FILL_BA);
                     fprintf(f, "（無 CASM 對應；原軌 %d 音%s）\n",
@@ -2532,6 +2579,7 @@ sty_status_t sty_write_gcv_report(const sty_file_t *sty,
                 gcv_pad(f, mute_s, 6);
                 snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntr);      gcv_pad(f, buf, 6);
                 snprintf(buf, sizeof(buf), "%02X", e->range_mid.ntt);      gcv_pad(f, buf, 6);
+                gcv_pad(f, gcv_root_name(e->range_mid.high_key), 6);
                 snprintf(buf, sizeof(buf), "%02X", e->range_mid.rtr);      gcv_pad(f, buf, 6);
                 gcv_pad(f, (on == 1) ? "Hold" : (on == 2) ? "Retr" : "Off", 5);
                 fprintf(f, "%s\n", gcv_rtr_meaning(e->range_mid.rtr));

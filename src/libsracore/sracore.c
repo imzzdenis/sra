@@ -21,6 +21,7 @@ SraCore *sracore_create(void) {
     sra->acc_bass_vf     = 1;
     sra->drum_vf         = 1;
     sra->fill_switch     = 1;
+    sra->on_bass         = 1;
     sra->split_point     = CMD_UPPERD;
     strcpy(sra->style_name, "style");
 #if SRA_DEDUP_PC_PB_CC
@@ -74,7 +75,11 @@ int sracore_init(SraCore *sra) {
 
     /* Rollback snapshot: optional.  Without it a failed style switch
        cannot restore the previous style, but the engine still runs. */
+#if SRA_STYLE_LOAD_BACKUP
     sra->backup       = (SraStyleBackup *)calloc(1, sizeof(SraStyleBackup));
+#else
+    sra->backup       = NULL;
+#endif
     sra->backup_valid = 0;
 
     sra_load_ctrl_cfg(sra, "ctrl.cfg");
@@ -261,10 +266,15 @@ int sracore_drain_output(SraCore *sra, SRABYTE buf[3]) {
             break;
         }
 
-        /* Unconditionally drop internal GCV CC (CC 110) before it reaches
-           any external MIDI OUT device. */
-        if (msg2 == 0xb0 && (d1 & 0x7f) == (SRABYTE)MIDI_CC_SRA_GCV)
-            continue;
+        /* Unconditionally drop internal SRA CCs (GCV/NTR/HighKey) before
+           they reach any external MIDI OUT device. */
+        if (msg2 == 0xb0) {
+            SRABYTE cc_num = (SRABYTE)(d1 & 0x7f);
+            if (cc_num == (SRABYTE)MIDI_CC_SRA_GCV ||
+                cc_num == (SRABYTE)MIDI_CC_SRA_NTR ||
+                cc_num == (SRABYTE)MIDI_CC_SRA_HIGHKEY)
+                continue;
+        }
 
 #if SRA_DEDUP_PC_PB_CC
         if (msg2 == 0xc0) {
@@ -403,6 +413,7 @@ int sracore_get_status(const SraCore *sra, SraStatus *out) {
     out->midi_clock    = (int)sra->clock_f;
     out->fill_switch   = (int)sra->fill_switch;
     out->chord_mode    = (int)sra->mode;
+    out->on_bass       = (int)sra->on_bass;
     out->func_mode     = (int)sra->func;
 
     out->key_channel         = sra->key_ch;

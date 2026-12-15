@@ -62,8 +62,9 @@ typedef struct {
     SraBeatCb    on_beat;      /* may be NULL */
     SraErrorCb   on_error;     /* must not be NULL */
     SraTimerCb   on_timer;     /* must not be NULL */
-    SraQuitCb    on_quit;      /* may be NULL */
-    void        *userdata;
+    SraQuitCb        on_quit;         /* may be NULL */
+    SraChordDetectCb on_chord_detect; /* may be NULL */
+    void            *userdata;
 } SraCallbacks;
 ```
 
@@ -75,7 +76,8 @@ typedef struct {
 | `on_tempo` | `void (*)(SraCore *sra, void *userdata)` | Called when tempo changes (e.g., style load, `TEMPO_UP/DOWN`, `SET_TEMPO`). |
 | `on_time_sig` | `void (*)(SraCore *sra, void *userdata)` | Called when a style loads and sets `beats_per_bar` / `note_value`. |
 | `on_beat` | `void (*)(SraCore *sra, void *userdata)` | Called when `current_beat` changes (`1..beats_per_bar`) during playback, or resets to `0` on stop. Note: at bar beat 1, `on_beat` fires **before** any notes of the new bar are emitted; if `on_beat` stops or quits the engine, no notes of that bar are generated (enables seamless dual-instance handoff). |
-| `on_quit` | `void (*)(SraCore *sra, void *userdata)` | Called when `SRA_CMD_QUIT` (or keyboard Function + Shift) requests shutdown. Before `on_quit` runs, the engine already stops playback / sends All Notes Off into the output queue; the host should flush `sracore_drain_output()` before exiting. |
+| `on_quit` | `void (*)(SraCore *sra, void *userdata)` | Called when `SRA_CMD_QUIT` requests shutdown. Before `on_quit` runs, the engine already stops playback / sends All Notes Off into the output queue; the host should flush `sracore_drain_output()` before exiting. |
+| `on_chord_detect` | `int (*)(SraCore *sra, const SRABYTE *notes, int count, void *userdata)` | Optional custom chord recognizer hook. `notes` contains `count` held chord-zone MIDI note numbers sorted ascending. Call `sracore_set_chord()` inside and return non-zero to override the built-in recognizer, or return `0` to fall back to the built-in recognizer. |
 
 ---
 
@@ -89,7 +91,8 @@ typedef struct {
 | `int sracore_is_ahead(const SraCore *sra)` | Non-zero when no tick is due yet; the engine thread may yield (e.g., sleep 1 ms). |
 | `void sracore_midi_in(SraCore *sra, SRABYTE raw_status, SRABYTE data1, SRABYTE data2)` | Feed a decoded MIDI message from the main keyboard. Checks `ctrl.cfg` `MIDIIN_SRA_CMD_*` rules first; unmatched notes pass through to chord detection / melody output on `key_ch`. |
 | `int sracore_midi_ctrl_in(SraCore *sra, SRABYTE raw_status, SRABYTE data1, SRABYTE data2)` | Feed a decoded MIDI message from a dedicated MIDI CTRL device. Only checks `ctrl.cfg` `CTRL_SRA_CMD_*` rules (preserving raw channel); **never** emits notes or audio events. Returns `1` if a command matched and executed, `0` otherwise. |
-| `int sracore_drain_output(SraCore *sra, SRABYTE buf[3])` | Pop the next MIDI message (`1..3` bytes) from the output queue. Returns byte count, or `0` if empty. Filters internal GCV (`CC 110`) and deduplicates redundant PC/PB/CC/NoteOff (never drops `CC 120` or `CC 123`). |
+| `int sracore_drain_output(SraCore *sra, SRABYTE buf[3])` | Pop the next MIDI message (`1..3` bytes) from the output queue. Returns byte count, or `0` if empty. Filters internal GCV/NTR/HighKey (`CC 110..112`) and deduplicates redundant PC/PB/CC/NoteOff (never drops `CC 120` or `CC 123`). |
+| `void sracore_set_chord(SraCore *sra, int root, int bass, ChordTypeId type)` | Apply a recognized chord (typically called from `on_chord_detect`): `root` is `0..11` (`C..B`), `bass` is `0..11` (or `< 0` to pick automatically from lowest held key / `root` according to `on_bass`), and `type` is `ChordTypeId` (`0..CHORD_COUNT-1`). |
 
 ---
 
@@ -144,7 +147,7 @@ Fills `out` with an atomic copy of all engine parameters (`1` on success, `0` if
 | **Style & Metadata** | `style_loaded`, `style_name[16]`, `tempo`, `beats_per_bar`, `note_value`, `section_bars[18]` (`0` = section absent) |
 | **Playback & Progress** | `playing`, `sync_start`, `fadeout`, `fill_pending`, `ie_pending`, `active_slot` (`0..17` or `-1`), `pending_main_slot` (`-1` if none), `current_bar` (1-based, `0` stopped), `total_bars`, `current_beat`, `beat_str[20]` |
 | **Chord** | `chord_name[12]`, `chord_active` |
-| **Part & Feature Toggles** | `part_mbass`, `part_acc`, `part_acc_bass`, `part_drum`, `midi_clock`, `fill_switch`, `chord_mode`, `func_mode` |
+| **Part & Feature Toggles** | `part_mbass`, `part_acc`, `part_acc_bass`, `part_drum`, `midi_clock`, `fill_switch`, `chord_mode`, `func_mode`, `on_bass` |
 | **Pitch / Patch / Channel** | `key_channel` (`0..15`), `transpose` (`-6..+6`), `octave_offset` (`-12/0/+12`), `lower_octave_offset` (`-12/0/+12`), `melody_patch` (`0..127`) |
 | **Error / Quit** | `last_error`, `should_quit` |
 
@@ -158,14 +161,14 @@ Fills `out` with an atomic copy of all engine parameters (`1` on success, `0` if
 - `int sracore_command_by_name(SraCore *sra, const char *name)` — Case-insensitive command by name (e.g., `"START"`, `"FILL_C"`, `"LOAD_STYLE 12"`, `"SET_TEMPO 128"`).
 - `const char *sracore_command_name(SraCommand cmd)` — Return canonical command name, or `NULL` if out of range.
 
-### Complete `SraCommand` Reference (37 Commands)
+### Complete `SraCommand` Reference (38 Commands)
 Section/Fill/Break commands are format-agnostic and automatically fall back based on `section_bars[slot] > 0`:
 
 | Enum | Name | Description |
 |---|---|---|
 | `SRA_CMD_START` | `START` | Toggle Start / Stop playback (returns `0` when stopped if no style is loaded). |
 | `SRA_CMD_STOP` | `STOP` | Stop playback if currently playing. |
-| `SRA_CMD_SYNC_START` | `SYNC_START` | Arm Sync Start (starts playback on next chord input while stopped). |
+| `SRA_CMD_SYNC_START` | `SYNC_START` | While stopped: arm Sync Start (starts playback on next chord input). While playing: clear active chord and silence ACC/ACCBASS while drums keep playing. |
 | `SRA_CMD_INTRO_ENDING_A` | `INTRO_ENDING_A` | Queue Intro A (while stopped) or Ending A (while playing). |
 | `SRA_CMD_INTRO_ENDING_B` | `INTRO_ENDING_B` | Queue Intro B / Ending B (falls back `B -> A` if absent). |
 | `SRA_CMD_INTRO_ENDING_C` | `INTRO_ENDING_C` | Queue Intro C / Ending C (falls back `C -> B -> A` if absent). |
@@ -200,7 +203,8 @@ Section/Fill/Break commands are format-agnostic and automatically fall back base
 | `SRA_CMD_FUNC_MODE_ON` | `FUNC_MODE_ON` | Enter Function mode. |
 | `SRA_CMD_FUNC_MODE_OFF` | `FUNC_MODE_OFF` | Exit Function mode. |
 | `SRA_CMD_QUIT` | `QUIT` | Stop/All-Notes-Off and trigger `on_quit` / `sracore_should_quit()`. |
-| `SRA_CMD_COUNT` | — | Sentinel enum value (`37`), representing total command count (not executable). |
+| `SRA_CMD_TOGGLE_ON_BASS` | `TOGGLE_ON_BASS` | Toggle On Bass (slash-chord / lowest-key bass inversion) on/off; also matches alias `"ON_BASS"`. |
+| `SRA_CMD_COUNT` | — | Sentinel enum value (`38`), representing total command count (not executable). |
 
 ---
 

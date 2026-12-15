@@ -48,19 +48,39 @@ typedef void (*SraErrorCb)(SraCore *sra, int code, void *userdata);
    May be NULL, in which case only sracore_should_quit() reports it. */
 typedef void (*SraQuitCb)(SraCore *sra, void *userdata);
 
+/* Chord type identifiers (for sracore_set_chord / on_chord_detect). */
+typedef enum {
+    CHORD_X = 0,
+    CHORD_X6, CHORD_X7, CHORD_XMAJ7, CHORD_X9, CHORD_XADD9, CHORD_XMAJ9,
+    CHORD_XSUS4, CHORD_X7SUS4,
+    CHORD_XM, CHORD_XM6, CHORD_XM7, CHORD_XM9, CHORD_XMADD9,
+    CHORD_XMSUS4, CHORD_XM7SUS4,
+    CHORD_XAUG, CHORD_XDIM, CHORD_XDIM7, CHORD_XM75B,
+    CHORD_XSUS, CHORD_X7SUS,
+    CHORD_COUNT
+} ChordTypeId;
+
+/* Optional custom chord recognizer hook called when held chord keys change.
+   `notes` holds `count` held MIDI note numbers sorted ascending.
+   Call sracore_set_chord() inside and return non-zero to override the
+   built-in recognizer, or return 0 to fall back to the built-in one. */
+typedef int (*SraChordDetectCb)(SraCore *sra, const SRABYTE *notes,
+                                int count, void *userdata);
+
 /* Called from inside sracore_step() to refresh now_usec.
    Implementation must call sracore_set_now_usec() before returning. */
 typedef void (*SraTimerCb)(SraCore *sra, void *userdata);
 
 typedef struct {
-    SraChordCb   on_chord;     /* may be NULL */
-    SraTempoCb   on_tempo;     /* may be NULL */
-    SraTimeSigCb on_time_sig;  /* may be NULL */
-    SraBeatCb    on_beat;      /* may be NULL */
-    SraErrorCb   on_error;     /* must not be NULL */
-    SraTimerCb   on_timer;     /* must not be NULL */
-    SraQuitCb    on_quit;      /* may be NULL */
-    void        *userdata;
+    SraChordCb       on_chord;        /* may be NULL */
+    SraTempoCb       on_tempo;        /* may be NULL */
+    SraTimeSigCb     on_time_sig;     /* may be NULL */
+    SraBeatCb        on_beat;         /* may be NULL */
+    SraErrorCb       on_error;        /* must not be NULL */
+    SraTimerCb       on_timer;        /* must not be NULL */
+    SraQuitCb        on_quit;         /* may be NULL */
+    SraChordDetectCb on_chord_detect; /* may be NULL */
+    void            *userdata;
 } SraCallbacks;
 
 /* ------------------------------------------------------------------ */
@@ -228,6 +248,7 @@ typedef struct {
     int     midi_clock;
     int     fill_switch;
     int     chord_mode;
+    int     on_bass;            /* 1 = detect slash bass, 0 = root bass */
     int     func_mode;
 
     /* Pitch, patch & channel settings */
@@ -254,7 +275,7 @@ int sracore_get_status(const SraCore *sra, SraStatus *out);
 typedef enum {
     SRA_CMD_START = 0,         /* Toggle Start / Stop                    */
     SRA_CMD_STOP,              /* Stop playback if running               */
-    SRA_CMD_SYNC_START,        /* Arm Sync Start (while stopped)         */
+    SRA_CMD_SYNC_START,        /* Arm Sync Start (stopped) / Clear chord (playing) */
     SRA_CMD_INTRO_ENDING_A,    /* Queue Intro A (stopped) / Ending A     */
     SRA_CMD_INTRO_ENDING_B,    /* Queue Intro B (stopped) / Ending B     */
     SRA_CMD_INTRO_ENDING_C,    /* Queue Intro C (stopped) / Ending C     */
@@ -289,6 +310,7 @@ typedef enum {
     SRA_CMD_FUNC_MODE_ON,      /* Enter Function mode                    */
     SRA_CMD_FUNC_MODE_OFF,     /* Exit Function mode                     */
     SRA_CMD_QUIT,              /* Request orderly shutdown               */
+    SRA_CMD_TOGGLE_ON_BASS,    /* Toggle slash / On-Bass chord detection */
     SRA_CMD_COUNT
 } SraCommand;
 
@@ -308,6 +330,11 @@ int sracore_command_by_name(SraCore *sra, const char *name);
 
 /* Canonical command name for cmd, or NULL if out of range. */
 const char *sracore_command_name(SraCommand cmd);
+
+/* Apply a recognized chord (typically from on_chord_detect):
+   `root` is 0..11 (C..B), `bass` is 0..11 (or < 0 to auto-pick from held
+   lowest key when on_bass is enabled), and `type` is 0..CHORD_COUNT-1. */
+void sracore_set_chord(SraCore *sra, int root, int bass, ChordTypeId type);
 
 /* Load style number N (0..127) directly without entering Function mode.
    Returns 1 on success, 0 on failure (after calling on_error and

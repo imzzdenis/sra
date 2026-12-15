@@ -296,6 +296,10 @@ void sra_clear_session(SraCore *sra) {
     memset(sra->sty_session_init, 0, sizeof(sra->sty_session_init));
     memset(sra->sty_session_note, 0, sizeof(sra->sty_session_note));
     memset(sra->gcv, 0, sizeof(sra->gcv));
+    memset(sra->ntr, SRA_NTR_ROOT_TRANS, sizeof(sra->ntr));
+    memset(sra->high_key, SRA_HIGHKEY_DEFAULT, sizeof(sra->high_key));
+    memset(sra->acc_center, 60, sizeof(sra->acc_center));
+    memset(sra->acc_span, 0xFF, sizeof(sra->acc_span));
 }
 
 void sra_make_session_init(SraCore *sra, long ind, int k, int s, int st) {
@@ -324,9 +328,20 @@ void sra_make_session_note(SraCore *sra, long ind) {
        decision playback will make later.  The converters put the bar's
        GCV at the bar head, ahead of that bar's notes, so by the time a
        note of that bar reaches the test below the state is current. */
-    if ((last & 0xf0) == 0xb0 && sra->style_buf[ind - 1] == MIDI_CC_SRA_GCV) {
-        sra->gcv[ch] = sra_decode_gcv(sra->style_buf[ind]);
-        return;
+    if ((last & 0xf0) == 0xb0) {
+        SRABYTE cc = sra->style_buf[ind - 1];
+        if (cc == MIDI_CC_SRA_GCV) {
+            sra->gcv[ch] = sra_decode_gcv(sra->style_buf[ind]);
+            return;
+        }
+        if (cc == MIDI_CC_SRA_NTR) {
+            sra->ntr[ch] = sra_decode_ntr(sra->style_buf[ind]);
+            return;
+        }
+        if (cc == MIDI_CC_SRA_HIGHKEY) {
+            sra->high_key[ch] = sra_decode_highkey(sra->style_buf[ind]);
+            return;
+        }
     }
 
     /* The mask was `(last & 0x90) == 0x90` until 2026-11-27, which is
@@ -781,6 +796,7 @@ static int sra_format_b_usable(const SraFormatB *b) {
 /* Copy the currently loaded style (buffer + all derived metadata) into
    the snapshot.  No-op when the snapshot could not be allocated. */
 void sra_style_backup_save(SraCore *sra) {
+#if SRA_STYLE_LOAD_BACKUP
     SraStyleBackup *b = sra->backup;
     if (!b || !sra->backup_valid) return;
 
@@ -803,6 +819,13 @@ void sra_style_backup_save(SraCore *sra) {
     memcpy(b->style_buf,        sra->style_buf,        STYLESIZE);
     b->style_format = sra->style_format;
     memcpy(b->gcv,              sra->gcv,              sizeof(b->gcv));
+    memcpy(b->ntr,              sra->ntr,              sizeof(b->ntr));
+    memcpy(b->high_key,         sra->high_key,         sizeof(b->high_key));
+    memcpy(b->acc_center,       sra->acc_center,       sizeof(b->acc_center));
+    memcpy(b->acc_span,         sra->acc_span,         sizeof(b->acc_span));
+#else
+    (void)sra;
+#endif
 }
 
 /* Put the snapshot back.  Returns 1 if a style was actually restored,
@@ -810,6 +833,7 @@ void sra_style_backup_save(SraCore *sra) {
    loaded successfully yet).  `wait` is not recomputed because a failed
    load never reaches sra_set_clock(). */
 int sra_style_backup_restore(SraCore *sra) {
+#if SRA_STYLE_LOAD_BACKUP
     const SraStyleBackup *b = sra->backup;
     if (!b || !sra->backup_valid) return 0;
 
@@ -831,8 +855,33 @@ int sra_style_backup_restore(SraCore *sra) {
     memcpy(sra->sty_session_note, b->sty_session_note, sizeof(sra->sty_session_note));
     sra->style_format = b->style_format;
     memcpy(sra->gcv,              b->gcv,              sizeof(sra->gcv));
+    memcpy(sra->ntr,              b->ntr,              sizeof(sra->ntr));
+    memcpy(sra->high_key,         b->high_key,         sizeof(sra->high_key));
+    memcpy(sra->acc_center,       b->acc_center,       sizeof(sra->acc_center));
+    memcpy(sra->acc_span,         b->acc_span,         sizeof(sra->acc_span));
     memcpy(sra->style_buf,        b->style_buf,        STYLESIZE);
     return 1;
+#else
+    /* Backup disabled: clear the partial style and stop playback so a
+       subsequent valid style load is required before playing again. */
+    if (sra->start_f) {
+        sra_chord_off(sra);
+        sra->key_on_count = 0;
+        sra_all_note_off(sra);
+        sra_reset(sra, 0);
+        if (sra->clock_f) sra_append(sra, 0xfc);
+        sra->start_f = 0;
+    }
+    sra->sync_f = sra->ief = sra->fill_f = 0;
+    sra->pending_main_slot = -1;
+    sra->pending_ending_slot = -1;
+    sra_clear_session(sra);
+    sra->style_format = SRA_FMT_UNKNOWN;
+    sra->style_loaded = 0;
+    sra->backup_valid = 0;
+    strcpy(sra->style_name, "");
+    return 0;
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -965,7 +1014,15 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
                                          meta / SysEx events */
     SRABYTE       prev_voice[MAXVOICE][3];
     int           prev_voice_count = sra->voice_count;
+    unsigned long note_sum[16];
+    unsigned long note_cnt[16];
+    SRABYTE       note_min[16];
+    SRABYTE       note_max[16];
 
+    memset(note_sum, 0, sizeof(note_sum));
+    memset(note_cnt, 0, sizeof(note_cnt));
+    memset(note_min, 127, sizeof(note_min));
+    memset(note_max, 0, sizeof(note_max));
     memcpy(prev_voice, sra->voice, sizeof(prev_voice));
 
     rd.buf = data;
@@ -1132,6 +1189,14 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
         }
         sra_make_session_note(sra, index_n);
         sra_make_session_init(sra, index_n, cur.kind, cur.slot, cur.bar);
+        if ((sra->last_sty_msg & 0xf0) == 0x90 && sra->style_buf[index_n] != 0x00) {
+            SRABYTE ch = sra->last_sty_msg & 0x0f;
+            SRABYTE pitch = sra->style_buf[index_n - 1] & 0x7f;
+            note_sum[ch] += pitch;
+            note_cnt[ch]++;
+            if (pitch < note_min[ch]) note_min[ch] = pitch;
+            if (pitch > note_max[ch]) note_max[ch] = pitch;
+        }
 
         delta = (SRABYTE)sra_getc(&rd);
         if (delta >= 0x80) {
@@ -1203,6 +1268,16 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     }
 
     sra->style_buf[++index_n] = 0xff;
+
+    for (i = 0; i < 16; i++) {
+        if (note_cnt[i] > 0) {
+            sra->acc_center[i] = (SRABYTE)(note_sum[i] / note_cnt[i]);
+            sra->acc_span[i]   = (SRABYTE)(note_max[i] - note_min[i]);
+        } else {
+            sra->acc_center[i] = 60;
+            sra->acc_span[i]   = 0xFF;
+        }
+    }
 
     for (i = 0; i < MAXVOICE; i++) sra->voice[i][0] = 0x00;
     sra->voice_count = 0;

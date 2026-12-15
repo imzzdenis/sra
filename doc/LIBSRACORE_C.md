@@ -62,8 +62,9 @@ typedef struct {
     SraBeatCb    on_beat;      /* 可為 NULL */
     SraErrorCb   on_error;     /* 不可為 NULL */
     SraTimerCb   on_timer;     /* 不可為 NULL */
-    SraQuitCb    on_quit;      /* 可為 NULL */
-    void        *userdata;
+    SraQuitCb        on_quit;         /* 可為 NULL */
+    SraChordDetectCb on_chord_detect; /* 可為 NULL */
+    void            *userdata;
 } SraCallbacks;
 ```
 
@@ -75,7 +76,8 @@ typedef struct {
 | `on_tempo` | `void (*)(SraCore *sra, void *userdata)` | 速度變更時觸發（載入節奏、`TEMPO_UP/DOWN`、`SET_TEMPO`）。 |
 | `on_time_sig` | `void (*)(SraCore *sra, void *userdata)` | 載入節奏並更新 `beats_per_bar` / `note_value` 時觸發。 |
 | `on_beat` | `void (*)(SraCore *sra, void *userdata)` | 播放中拍數切換（`1..beats_per_bar`）或停止歸 `0` 時觸發。**重要特性**：每小節第 1 拍會**先**觸發 `on_beat`，之後才送出該小節音符；若宿主在 `on_beat` 中停止或結束舊實例，不會產生該小節任何音符（可實現雙實例無縫切換）。 |
-| `on_quit` | `void (*)(SraCore *sra, void *userdata)` | 收到 `SRA_CMD_QUIT`（或鍵盤 Function + Shift）時觸發。呼叫 `on_quit` 前引擎已先停止播放並將 All Notes Off 寫入輸出佇列，外層退出前應先 `sracore_drain_output()` 推出關音訊息。 |
+| `on_quit` | `void (*)(SraCore *sra, void *userdata)` | 收到 `SRA_CMD_QUIT` 時觸發。呼叫 `on_quit` 前引擎已先停止播放並將 All Notes Off 寫入輸出佇列，外層退出前應先 `sracore_drain_output()` 推出關音訊息。 |
+| `on_chord_detect` | `int (*)(SraCore *sra, const SRABYTE *notes, int count, void *userdata)` | 可選的外層和弦辨識覆寫 hook。`notes` 為依音高由低到高排列的 `count` 個已按下和弦區 MIDI 音符。在函式內呼叫 `sracore_set_chord()` 並回傳非 `0` 即可覆寫內建辨識邏輯；回傳 `0` 則繼續由 `libsracore` 內建演算法處理。 |
 
 ---
 
@@ -89,7 +91,8 @@ typedef struct {
 | `int sracore_is_ahead(const SraCore *sra)` | 非 `0` 表示引擎領先真實時間、尚未到下一個 tick，執行緒可安心讓出 CPU（例如 sleep 1 ms）。 |
 | `void sracore_midi_in(SraCore *sra, SRABYTE raw_status, SRABYTE data1, SRABYTE data2)` | 送入主鍵盤解碼後的 MIDI 訊息。會先比對 `ctrl.cfg` 的 `MIDIIN_SRA_CMD_*` 規則；未配對者才進入和弦偵測與 `key_ch` 主旋律發聲。 |
 | `int sracore_midi_ctrl_in(SraCore *sra, SRABYTE raw_status, SRABYTE data1, SRABYTE data2)` | 送入專用 MIDI CTRL 裝置的 MIDI 訊息。僅比對 `ctrl.cfg` 的 `CTRL_SRA_CMD_*` 規則（保留原始通道），**永遠不發聲、也不產生輸出事件**。配對成功回傳 `1`，否則回傳 `0`。 |
-| `int sracore_drain_output(SraCore *sra, SRABYTE buf[3])` | 從輸出佇列取出一筆 MIDI 訊息（`1..3` bytes），佇列空時回傳 `0`。會過濾內部 GCV（`CC 110`）並對重複的 PC/PB/CC/NoteOff 去重（`CC 120` 與 `CC 123` 永不捨棄）。 |
+| `int sracore_drain_output(SraCore *sra, SRABYTE buf[3])` | 從輸出佇列取出一筆 MIDI 訊息（`1..3` bytes），佇列空時回傳 `0`。會過濾內部 GCV/NTR/HighKey（`CC 110..112`）並對重複的 PC/PB/CC/NoteOff 去重（`CC 120` 與 `CC 123` 永不捨棄）。 |
+| `void sracore_set_chord(SraCore *sra, int root, int bass, ChordTypeId type)` | 套用和弦設定（通常於 `on_chord_detect` 內呼叫）：`root` 為 `0..11`（C..B）、`bass` 為 `0..11`（或傳 `< 0` 依 `on_bass` 自動取最低按鍵或 `root`）、`type` 為 `ChordTypeId`（`0..CHORD_COUNT-1`）。 |
 
 ---
 
@@ -144,7 +147,7 @@ int sracore_get_status(const SraCore *sra, SraStatus *out);
 | **節奏與基本資訊** | `style_loaded`、`style_name[16]`、`tempo`、`beats_per_bar`、`note_value`、`section_bars[18]`（各槽位小節數，`0` 表示無該段落） |
 | **播放與段落進度** | `playing`、`sync_start`、`fadeout`、`fill_pending`、`ie_pending`、`active_slot`（`0..17`，停止時 `-1`）、`pending_main_slot`（`-1` 無預約）、`current_bar`（1-based，停止時 `0`）、`total_bars`、`current_beat`、`beat_str[20]` |
 | **和弦狀態** | `chord_name[12]`、`chord_active` |
-| **聲部與功能開關** | `part_mbass`、`part_acc`、`part_acc_bass`、`part_drum`、`midi_clock`、`fill_switch`、`chord_mode`、`func_mode` |
+| **聲部與功能開關** | `part_mbass`、`part_acc`、`part_acc_bass`、`part_drum`、`midi_clock`、`fill_switch`、`chord_mode`、`func_mode`、`on_bass` |
 | **音高／音色／通道** | `key_channel`（`0..15`）、`transpose`（`-6..+6`）、`octave_offset`（`-12/0/+12`）、`lower_octave_offset`（`-12/0/+12`）、`melody_patch`（`0..127`） |
 | **錯誤／結束** | `last_error`、`should_quit` |
 
@@ -158,14 +161,14 @@ int sracore_get_status(const SraCore *sra, SraStatus *out);
 - `int sracore_command_by_name(SraCore *sra, const char *name)` — 以名稱字串（不分大小寫）觸發指令，支援 `"START"`、`"FILL_C"`、`"LOAD_STYLE 12"`、`"SET_TEMPO 128"` 等。
 - `const char *sracore_command_name(SraCommand cmd)` — 取得指令標準名稱，超出範圍回傳 `NULL`。
 
-### 完整 `SraCommand` 列表（共 37 個指令）
+### 完整 `SraCommand` 列表（共 38 個指令）
 所有段落／過門／Break 指令皆不區分 Format A/B，統一依各區段 `section_bars[slot] > 0` 自動候補回退：
 
 | 列舉值 | 字串名稱 | 功能說明 |
 |---|---|---|
 | `SRA_CMD_START` | `START` | 切換開始／停止播放（未載入節奏時啟動會回傳 `0`）。 |
 | `SRA_CMD_STOP` | `STOP` | 停止播放（若正在播放中）。 |
-| `SRA_CMD_SYNC_START` | `SYNC_START` | 設定同步啟動（停止時等待下一個和弦輸入即自動開始）。 |
+| `SRA_CMD_SYNC_START` | `SYNC_START` | 停止時：設定同步啟動（等待下一個和弦輸入即開始）。播放中：清除目前和弦並切斷 ACC/ACCBASS，鼓組與區段流程持續運行。 |
 | `SRA_CMD_INTRO_ENDING_A` | `INTRO_ENDING_A` | 預約 Intro A（停止時）或 Ending A（播放時）。 |
 | `SRA_CMD_INTRO_ENDING_B` | `INTRO_ENDING_B` | 預約 Intro B / Ending B（無資料則回退 `B -> A`）。 |
 | `SRA_CMD_INTRO_ENDING_C` | `INTRO_ENDING_C` | 預約 Intro C / Ending C（無資料則回退 `C -> B -> A`）。 |
@@ -200,7 +203,8 @@ int sracore_get_status(const SraCore *sra, SraStatus *out);
 | `SRA_CMD_FUNC_MODE_ON` | `FUNC_MODE_ON` | 進入 Function 模式。 |
 | `SRA_CMD_FUNC_MODE_OFF` | `FUNC_MODE_OFF` | 離開 Function 模式。 |
 | `SRA_CMD_QUIT` | `QUIT` | 先停止／送出 All Notes Off，再觸發 `on_quit` 與 `sracore_should_quit()`。 |
-| `SRA_CMD_COUNT` | — | 列舉數量哨兵值（`37`），代表有效指令總數（不可執行）。 |
+| `SRA_CMD_TOGGLE_ON_BASS` | `TOGGLE_ON_BASS` | 切換 On Bass（分數和弦／轉位低音）開關（亦支援別名 `"ON_BASS"`）。 |
+| `SRA_CMD_COUNT` | — | 列舉數量哨兵值（`38`），代表有效指令總數（不可執行）。 |
 
 ---
 
