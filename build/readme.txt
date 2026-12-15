@@ -1,5 +1,5 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.30***
+***Software-based Real-time Arranger Version 4.31***
 ............................12-15-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
@@ -96,6 +96,11 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab6 + Tempo-         Transpose -
         EX: Shift+Ab6 + Shift          Toggle On Bass (On/Off)
 
+New in Version 4.31:
+* Updated libsracore to 1.15:
+  - Changed STY_FILTER_MEGAVOICE_NOISE default from 0 to 1 in sty.c so MegaVoice (Bank MSB == 8) high trigger notes (>= 84) are filtered by default.
+* Updated doc/LIBSRACORE.md and doc/LIBSRACORE_C.md with SraStatus.on_bass, SRA_CMD_TOGGLE_ON_BASS (38 commands), and playback-time SRA_CMD_SYNC_START behavior.
+
 New in Version 4.30:
 * Updated libsracore to 1.14:
   - Added chord-change retrigger velocity scaling with beat strength tables and ACC/ACCBASS floor protection.
@@ -103,7 +108,7 @@ New in Version 4.30:
   - Added CC 111 (NTR) and CC 112 (High Key) support in sty2mid (--sra 1/2 and --gcv HKey) and real-time engine transposition (filtered from MIDI OUT).
   - Pressing SYNC during playback now clears the chord and silences ACC/ACCBASS while drums keep playing.
   - Added On Bass On/Off toggle (SRA_CMD_TOGGLE_ON_BASS; Shift+Ab6 + Shift in Function mode).
-  - Added compile-time switches SRA_STYLE_LOAD_BACKUP (default 1) and STY_FILTER_MEGAVOICE_NOISE (default 0).
+  - Added compile-time switches SRA_STYLE_LOAD_BACKUP (default 1) and STY_FILTER_MEGAVOICE_NOISE (default 1).
   - Added external chord detection hook (on_chord_detect callback, sracore_set_chord(), public ChordTypeId).
 
 New in Version 4.26:

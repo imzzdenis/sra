@@ -213,9 +213,9 @@
 
 /* 1 = drop MegaVoice (Bank MSB 8) SFX/noise trigger notes (raw note >= 84)
    during --sra 1/2 conversion so GM/GS soundfonts do not play piercing
-   high pitches; 0 = keep all notes verbatim (default). */
+   high pitches (default); 0 = keep all notes verbatim. */
 #ifndef STY_FILTER_MEGAVOICE_NOISE
-#define STY_FILTER_MEGAVOICE_NOISE 0
+#define STY_FILTER_MEGAVOICE_NOISE 1
 #endif
 
 #define MIDI_CC_BANK_SELECT_MSB 0u

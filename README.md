@@ -1,4 +1,4 @@
-# Software-based Real-time Arranger — Version 4.30
+# Software-based Real-time Arranger — Version 4.31
 
 **12-15-2026 · ZZ-Denis @ NazoMusic**
 
@@ -99,6 +99,12 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 
 ---
 
+## New in 4.31
+
+* Updated `libsracore` to **1.15**:
+  * Enabled `STY_FILTER_MEGAVOICE_NOISE` by default (`1`) in `sty.c` so MegaVoice (`Bank MSB == 8`) high trigger notes (`>= 84`) are filtered out during `.STY`/`.PRS` playback and conversion (set to `0` to keep all notes verbatim).
+* Updated `doc/LIBSRACORE.md` and `doc/LIBSRACORE_C.md` with `SraStatus.on_bass`, `SRA_CMD_TOGGLE_ON_BASS` (38 commands total), and playback-time `SRA_CMD_SYNC_START` behavior.
+
 ## New in 4.30
 
 * Updated `libsracore` to **1.14**:
@@ -109,7 +115,7 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
   * Added On Bass On/Off toggle (`SRA_CMD_TOGGLE_ON_BASS`, `SraStatus.on_bass`, `sra_refresh_on_bass()`); `Shift+Ab6 + Shift` in keyboard Function mode now toggles On Bass.
   * Added compile-time switch `SRA_STYLE_LOAD_BACKUP` (default `1`; `0` skips backup allocation and clears/stops on load failure).
   * Added external chord detection hook (`on_chord_detect` callback, `sracore_set_chord()`, public `ChordTypeId`).
-  * Added compile-time switch `STY_FILTER_MEGAVOICE_NOISE` (default `0`; `1` filters MegaVoice `Bank MSB == 8` high trigger notes `>= 84`).
+  * Added compile-time switch `STY_FILTER_MEGAVOICE_NOISE` (default `1`; `1` filters MegaVoice `Bank MSB == 8` high trigger notes `>= 84`, `0` keeps all notes verbatim).
 
 ## New in 4.26
 
