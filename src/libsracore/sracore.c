@@ -16,6 +16,7 @@ SraCore *sracore_create(void) {
     sra->last_chord_grid    = -1;
     sra->pending_main_slot  = -1;
     sra->pending_ending_slot = -1;
+    sra->pending_ie_level    = -1;
     sra->mbass_vf      = 1;
     sra->acc_vf        = 1;
     sra->acc_bass_vf     = 1;

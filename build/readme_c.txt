@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.32***
-............................12-15-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.33***
+............................12-16-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -54,7 +54,7 @@ SRA MIDI鍵盤指令區介紹:
     B6(Fill to Original)
     A6(Fill to Variation)
     Bb6(Start)
-    Ab6(Intro/Ending)
+    Ab6(Intro/Ending；演奏中連按兩次同鍵改預約 Intro，再按切回 Ending)
         Shift+F#6(Fade Out)
         Shift+Eb6(Tempo+)
         Shift+C#6(Tempo-)
@@ -83,6 +83,10 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab6+Tempo+  Transpose+
    EX: Shift+Ab6+Tempo-  Transpose-
    EX: Shift+Ab6+Shift   On Bass 開關切換.
+
+4.33版新增功能:
+* libsracore 升級至 1.17 版:
+  - Main 或 Fill-In 演奏中連按兩次同一個 Intro/Ending A..D 鍵可改為預約下一小節進入 Intro（再按一次切回 Ending）。
 
 4.32版新增功能:
 * libsracore 升級至 1.16 版:

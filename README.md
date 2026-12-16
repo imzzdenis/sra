@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.32
+# Software-based Real-time Arranger — Version 4.33
 
-**12-15-2026 · ZZ-Denis @ NazoMusic**
+**12-16-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -66,7 +66,7 @@ All source code in this project is licensed under the **AGPLv3**
 | `B6` | Fill to Original |
 | `A6` | Fill to Variation |
 | `Bb6` | Start |
-| `Ab6` | Intro / Ending |
+| `Ab6` | Intro / Ending *(press twice during Main/Fill playback to queue Intro; press again to toggle back to Ending)* |
 | `Shift + F#6` | Fade Out |
 | `Shift + Eb6` | Tempo + |
 | `Shift + C#6` | Tempo − |
@@ -98,6 +98,11 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab6` + Shift | Toggle On Bass (On/Off) |
 
 ---
+
+## New in 4.33
+
+* Updated `libsracore` to **1.17**:
+  * Extended `sra_select_intro_ending()` so pressing the same `Intro/Ending A..D` command twice while playing Main or Fill-In queues **Intro** (`ief = 2`, with `INTRO_CHAIN` fallback) at the next bar boundary instead of Ending (`ief = 1`); pressing the same key again toggles back to Ending.
 
 ## New in 4.32
 

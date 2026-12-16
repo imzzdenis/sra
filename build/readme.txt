@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.32***
-............................12-15-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.33***
+............................12-16-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -64,7 +64,7 @@ MIDI Keyboard Command Reference:
     B6  (Fill to Original)
     A6  (Fill to Variation)
     Bb6 (Start)
-    Ab6 (Intro / Ending)
+    Ab6 (Intro / Ending; press twice during playback to queue Intro)
         Shift + F#6  (Fade Out)
         Shift + Eb6  (Tempo +)
         Shift + C#6  (Tempo -)
@@ -95,6 +95,10 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab6 + Tempo+         Transpose +
         EX: Shift+Ab6 + Tempo-         Transpose -
         EX: Shift+Ab6 + Shift          Toggle On Bass (On/Off)
+
+New in Version 4.33:
+* Updated libsracore to 1.17:
+  - Double-pressing the same Intro/Ending A..D key during Main or Fill-In playback queues Intro at the next bar boundary (pressing again toggles back to Ending).
 
 New in Version 4.32:
 * Updated libsracore to 1.16:

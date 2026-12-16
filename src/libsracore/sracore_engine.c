@@ -692,9 +692,25 @@ static void sra_select_intro_ending(SraCore *sra, int level) {
         }
         return;
     }
+    if (sra->start_f && sra->session >= 1 && sra->session <= 4 &&
+        (sra->ief == 1 || sra->ief == 2) &&
+        sra->pending_ie_level == level) {
+        /* Playing Main or Fill-In and same A/B/C/D pressed again:
+           toggle between queued Ending (1) and queued Intro (2). */
+        if (sra->ief == 1 && sra->il > 0) {
+            sra->ief = 2;
+        } else {
+            sra->session_map[5] = (SRABYTE)eslot;
+            sra->el = sra->session_bars[eslot];
+            sra->ief = 1;
+        }
+        sra->pending_ending_slot = -1;
+        return;
+    }
     sra->session_map[5] = (SRABYTE)eslot;
     sra->el = sra->session_bars[eslot];
     sra->pending_ending_slot = -1;
+    sra->pending_ie_level = level;
     sra->ief = 1;
 }
 
@@ -711,6 +727,7 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
             if (sra->clock_f) sra_append(sra, 0xfc);
             sra->start_f = 0;
             sra->sync_f = sra->ief = sra->fill_f = 0;
+            sra->pending_ie_level = -1;
             if (sra->pending_main_slot >= 0) {
                 sra_apply_main_slot(sra, sra->pending_main_slot, sra->var_f);
                 sra->pending_main_slot = -1;
@@ -739,6 +756,7 @@ int sra_exec_command(SraCore *sra, SraCommand cmd) {
             if (sra->clock_f) sra_append(sra, 0xfa);
             sra->start_f = 1;
             sra->sync_f = sra->ief = sra->fill_f = 0;
+            sra->pending_ie_level = -1;
         }
         return 1;
     case SRA_CMD_STOP:
@@ -1117,12 +1135,20 @@ void sra_step(SraCore *sra) {
         }
         if (sra->ief && sra->session != 2 && sra->session != 4) {
             sra_all_note_off(sra);
-            if (sra->pending_ending_slot >= 0) {
-                sra->session_map[5] = (SRABYTE)sra->pending_ending_slot;
-                sra->el = sra->session_bars[sra->pending_ending_slot];
+            if (sra->ief == 2 && sra->il > 0) {
                 sra->pending_ending_slot = -1;
+                sra->session = 0;
+            } else {
+                if (sra->pending_ending_slot >= 0) {
+                    sra->session_map[5] = (SRABYTE)sra->pending_ending_slot;
+                    sra->el = sra->session_bars[sra->pending_ending_slot];
+                    sra->pending_ending_slot = -1;
+                }
+                sra->session = 5;
             }
-            sra->ief = 0; sra->session = 5; sra->session_time = 0;
+            sra->ief = 0;
+            sra->pending_ie_level = -1;
+            sra->session_time = 0;
             sra_lower_off(sra);
         }
     }
