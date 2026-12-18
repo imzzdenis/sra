@@ -751,20 +751,20 @@ static int sra_detect_format_b(const SRABYTE *d, size_t len, SraFormatB *out) {
     return 0;
 }
 
-/* One group of six slots maps onto the engine's six sessions, so each
-   has to fit the engine's own model. */
+/* One group of six slots maps onto the engine's six sessions; missing
+   Group 1 base slots (IntroA/MainA/FillA/EndingA == 0) are synthesized
+   as a silent 1-bar segment after the SMF stream is parsed. */
 static int sra_format_b_group_ok(const SraFormatB *b, int base) {
-    if (b->slot[base + SRA_B_INTRO_A]  < 1 ||
+    if (b->slot[base + SRA_B_INTRO_A]  < 0 ||
         b->slot[base + SRA_B_INTRO_A]  > MAXBARS) return 0;
-    if (b->slot[base + SRA_B_MAIN_A]   < 1 ||
+    if (b->slot[base + SRA_B_MAIN_A]   < 0 ||
         b->slot[base + SRA_B_MAIN_A]   > MAXBARS) return 0;
-    if (b->slot[base + SRA_B_ENDING_A] < 1 ||
+    if (b->slot[base + SRA_B_FILL_A]   < 0 ||
+        b->slot[base + SRA_B_FILL_A]   > MAXBARS) return 0;
+    if (b->slot[base + SRA_B_FILL_B]   < 0 ||
+        b->slot[base + SRA_B_FILL_B]   > MAXBARS) return 0;
+    if (b->slot[base + SRA_B_ENDING_A] < 0 ||
         b->slot[base + SRA_B_ENDING_A] > MAXBARS) return 0;
-    /* Sessions 2 and 4 are always exactly one bar in the engine;
-       Fill B (slot 4) is optional (0 = absent, falls back to Fill A). */
-    if (b->slot[base + SRA_B_FILL_A] != 1) return 0;
-    if (b->slot[base + SRA_B_FILL_B] != 0 &&
-        b->slot[base + SRA_B_FILL_B] != 1) return 0;
     return 1;
 }
 
@@ -1270,6 +1270,28 @@ static int sra_load_smf_buffer(SraCore *sra, const SRABYTE *data, size_t data_le
     }
 
     sra->style_buf[++index_n] = 0xff;
+
+    /* Synthesize a silent 1-bar placeholder (pointing at the 0xff
+       sentinel) for any missing Group 1 base slot (IntroA/MainA/
+       FillA/EndingA == 0), while leaving all B/C/D slots at 0 so their
+       normal fallback chains remain unchanged. */
+    if (fmt == SRA_FMT_B) {
+        static const int base_slots[4] = {
+            SRA_B_INTRO_A, SRA_B_MAIN_A, SRA_B_FILL_A, SRA_B_ENDING_A
+        };
+        int si, k;
+        for (si = 0; si < 4; si++) {
+            int slot = base_slots[si];
+            if (sra->session_bars[slot] == 0) {
+                sra->session_bars[slot] = 1;
+                for (k = 0; k < MAXKIND; k++)
+                    sra->sty_ptr[k][slot][0] = index_n;
+            }
+        }
+        sra->il = sra->session_bars[sra->session_map[0]];
+        sra->ml = sra->session_bars[sra->session_map[1]];
+        sra->el = sra->session_bars[sra->session_map[5]];
+    }
 
     for (i = 0; i < 16; i++) {
         if (note_cnt[i] > 0) {

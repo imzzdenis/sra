@@ -1,6 +1,6 @@
-# Software-based Real-time Arranger — Version 4.33
+# Software-based Real-time Arranger — Version 4.34
 
-**12-16-2026 · ZZ-Denis @ NazoMusic**
+**12-18-2026 · ZZ-Denis @ NazoMusic**
 
 ---
 
@@ -98,6 +98,13 @@ In this mode, each key loads a different style file (except Shift, Tempo+, Tempo
 | `Shift+Ab6` + Shift | Toggle On Bass (On/Off) |
 
 ---
+
+## New in 4.34
+
+* Updated `libsracore` to **1.18**:
+  * Fixed `.STY`/`.PRS` Format B conversion in `sty.c` and `smf.c`: wrote `"SRA"` metadata at `tick = 0` before Setup events and flattened Setup event timestamps to `tick = 0` under `--sra 1/2`, and aligned trailing `SMF_META_END_OF_TRACK` (`max_eot_tick` preserved in `smf_to_format0()`) when the final section ends with a silent bar.
+  * Relaxed Format B loading in `sracore_style.c`: `Fill A`/`Fill B` accept `> 1` bars (runtime playback plays bar 0 and returns to Main at the bar boundary), and missing Group 1 base slots (`Intro A`, `Main A`, `Fill A`, `Ending A == 0`) are synthesized as a silent 1-bar placeholder while keeping `B/C/D` fallback chains unchanged.
+* Clarified `Error(3)` and `Error(5)` descriptions in documentation.
 
 ## New in 4.33
 
@@ -473,7 +480,7 @@ Hold Shift (`C8`) and press `C#7` to increase tempo, or `Eb7` to decrease it. Ea
 | `Error(2)` | Style file format invalid |
 | `Error(3)` | Style file parameters out of range |
 | `Error(4)` | Style file contains an invalid MIDI channel |
-| `Error(5)` | Style file bar is missing initialization data |
+| `Error(5)` | Style file bar is missing initialization data or exceeds bar length |
 | `Error(6)` | Style file has insufficient bars |
 | `Error(7)` | Style file data exceeds buffer size |
 | `Error(888)` | MIDI input device error |

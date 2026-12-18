@@ -1222,10 +1222,13 @@ static uint32_t sty_ticks_per_bar(const sty_file_t *sty) {
    sty_to_smf* variant except sty_to_smf_sra1()). Shared by every
    sty_to_smf* variant. Returns NULL (status in *out_status) on error,
    without touching *out_meta_track. */
+static int sty_sra1_write_metadata(const sty_file_t *sty, smf_track_t *meta_track,
+                                    uint32_t main_lcm, uint32_t ticks_per_bar);
+
 static smf_t *sty_build_header(const sty_file_t *sty, smf_status_t *out_status,
                                 smf_track_t **out_meta_track, chan_events_t chans[16],
                                 uint32_t setup_count[16], const uint8_t *final_remap,
-                                int convert_manual,
+                                int convert_manual, uint32_t sra1_main_lcm,
                                 uint32_t *current_tick, uint32_t *meta_prev_tick) {
     smf_t *out;
     smf_track_t *meta_track;
@@ -1253,6 +1256,14 @@ static smf_t *sty_build_header(const sty_file_t *sty, smf_status_t *out_status,
     }
     status = smf_track_add_meta(meta_track, 0, SMF_META_MARKER, (const uint8_t *)"Setup", 5);
     if (status != SMF_OK) goto fail;
+
+    /* Write Format B SRA metadata at tick 0 before Setup copy_range(),
+       because some .STY files contain Setup SysEx/Meta events at tick > 0. */
+    if (final_remap) {
+        if (sty_sra1_write_metadata(sty, meta_track, sra1_main_lcm, sty_ticks_per_bar(sty))) {
+            status = SMF_ERR_MEMORY; goto fail;
+        }
+    }
 
     *meta_prev_tick = 0;
     /* The Setup block isn't one of the 18 style parts, so it has no
@@ -1296,11 +1307,25 @@ static smf_t *sty_build_header(const sty_file_t *sty, smf_status_t *out_status,
         }
 
         memset(note_open, 0, sizeof(note_open));
-        if (copy_range(sty->midi->tracks[0], 0, sty->setup_end_tick, 0, setup_remap,
-                       sty->channel_remap[0], convert_manual, final_remap && !CONVERT_SUB_RHYTHM_EVENTS,
-                       chans, meta_track, meta_prev_tick, NULL, STY_FILTER_CHORD_MAJOR, 0,
-                       note_open, 1, 0)) {
-            status = SMF_ERR_MEMORY; goto fail;
+        {
+            uint32_t meta_before = meta_track->count;
+            if (copy_range(sty->midi->tracks[0], 0, sty->setup_end_tick, 0, setup_remap,
+                           sty->channel_remap[0], convert_manual, final_remap && !CONVERT_SUB_RHYTHM_EVENTS,
+                           chans, meta_track, meta_prev_tick, NULL, STY_FILTER_CHORD_MAJOR, 0,
+                           note_open, 1, 0)) {
+                status = SMF_ERR_MEMORY; goto fail;
+            }
+            if (final_remap) {
+                uint32_t mi, ci;
+                for (mi = meta_before; mi < meta_track->count; mi++) {
+                    meta_track->events[mi].delta_time = 0;
+                }
+                *meta_prev_tick = 0;
+                for (ci = 0; ci < 16; ci++) {
+                    uint32_t k;
+                    for (k = 0; k < chans[ci].count; k++) chans[ci].events[k].tick = 0;
+                }
+            }
         }
     }
     /* Starts at the Setup block's own real duration - restored by every
@@ -1442,7 +1467,7 @@ static smf_t *sty_to_smf_ordered(const sty_file_t *sty, smf_status_t *out_status
     /* convert_manual=1: by design requirement,
        CONVERT_MANUAL_CHANNEL_EVENTS only gates --sra 1/2 now - no
        --sra flag/--sra 0 always keep manual-channel events. */
-    out = sty_build_header(sty, &status, &meta_track, chans, setup_count, NULL, 1,
+    out = sty_build_header(sty, &status, &meta_track, chans, setup_count, NULL, 1, 0,
                             &current_tick, &meta_prev_tick);
     if (!out) goto done;
     /* By design, --sra 0 now behaves exactly
@@ -2265,7 +2290,7 @@ smf_t *sty_to_smf_sra1(const sty_file_t *sty, smf_status_t *out_status) {
     main_lcm = sty_main_lcm(sty);
 
     out = sty_build_header(sty, &status, &meta_track, chans, setup_count, STY_SRA1_FINAL_CHANNEL,
-                            CONVERT_MANUAL_CHANNEL_EVENTS, &current_tick, &meta_prev_tick);
+                            CONVERT_MANUAL_CHANNEL_EVENTS, main_lcm, &current_tick, &meta_prev_tick);
     if (!out) goto done;
     /* Discards sty_build_header()'s own setup_end_tick starting point -
        see that function's own comment for why --sra 1/2 is the one
@@ -2273,9 +2298,6 @@ smf_t *sty_to_smf_sra1(const sty_file_t *sty, smf_status_t *out_status) {
        fixed one-bar lead-in instead. */
     current_tick = 0;
     if (PAD_LEADING_BLANK_BAR) current_tick += sty_ticks_per_bar(sty);
-    if (sty_sra1_write_metadata(sty, meta_track, main_lcm, sty_ticks_per_bar(sty))) {
-        status = SMF_ERR_MEMORY; goto done;
-    }
 
     /* setup_state[]: the fixed per-channel patch state the Setup block
        itself establishes - what replay_setup() re-asserts at the start
@@ -2342,6 +2364,12 @@ smf_t *sty_to_smf_sra1(const sty_file_t *sty, smf_status_t *out_status) {
                 if (status != SMF_OK) goto done;
             }
         }
+    }
+
+    if (meta_track) {
+        status = smf_track_add_end_of_track(meta_track,
+                                            current_tick > meta_prev_tick ? current_tick - meta_prev_tick : 0);
+        if (status != SMF_OK) goto done;
     }
 
     status = sty_finish_tracks(sty, out, chans, STY_SRA1_NAME_SOURCE);

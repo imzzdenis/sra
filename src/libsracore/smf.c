@@ -442,7 +442,7 @@ smf_t *smf_to_format0(const smf_t *in, smf_status_t *out_status) {
     smf_track_t *merged;
     merge_entry_t *entries;
     uint32_t total, order, ti, i, k;
-    uint32_t last_tick;
+    uint32_t last_tick, max_eot_tick = 0;
     smf_status_t status = SMF_OK;
 
     if (!in) { if (out_status) *out_status = SMF_ERR_ARG; return NULL; }
@@ -468,6 +468,7 @@ smf_t *smf_to_format0(const smf_t *in, smf_status_t *out_status) {
         for (i = 0; i < t->count; i++) {
             abs_tick += t->events[i].delta_time;
             if (t->events[i].kind == SMF_EVENT_META && t->events[i].meta_type == SMF_META_END_OF_TRACK) {
+                if (abs_tick > max_eot_tick) max_eot_tick = abs_tick;
                 order++; /* keep the counter in lockstep with the original
                             per-track event sequence even though this one
                             is skipped - harmless either way, just tidier */
@@ -504,7 +505,8 @@ smf_t *smf_to_format0(const smf_t *in, smf_status_t *out_status) {
     }
     free(entries);
 
-    status = smf_track_add_end_of_track(merged, 0);
+    status = smf_track_add_end_of_track(merged,
+                                          max_eot_tick > last_tick ? max_eot_tick - last_tick : 0);
     if (status != SMF_OK) { smf_free(out); if (out_status) *out_status = status; return NULL; }
 
     if (out_status) *out_status = SMF_OK;

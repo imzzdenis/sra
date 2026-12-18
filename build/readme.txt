@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.33***
-............................12-16-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.34***
+............................12-18-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 Copyright Notice:
@@ -95,6 +95,12 @@ MIDI Keyboard Command Reference:
         EX: Shift+Ab6 + Tempo+         Transpose +
         EX: Shift+Ab6 + Tempo-         Transpose -
         EX: Shift+Ab6 + Shift          Toggle On Bass (On/Off)
+
+New in Version 4.34:
+* Updated libsracore to 1.18:
+  - Fixed .STY/.PRS Format B conversion in sty.c and smf.c: placed "SRA" metadata at tick 0 before Setup events, flattened Setup timestamps to tick 0 under --sra 1/2, and preserved trailing SMF_META_END_OF_TRACK alignment (max_eot_tick in smf_to_format0()) for silent final bars.
+  - Relaxed Format B loading in sracore_style.c: Fill A/B allow > 1 bars (runtime plays bar 0 and returns to Main), and missing Group 1 base slots (Intro A / Main A / Fill A / Ending A == 0) are synthesized as a silent 1-bar placeholder while keeping B/C/D fallbacks unchanged.
+* Clarified Error(3) and Error(5) descriptions.
 
 New in Version 4.33:
 * Updated libsracore to 1.17:
@@ -381,7 +387,7 @@ Error Codes:
     Error(2)      Style file format invalid
     Error(3)      Style file parameters out of range
     Error(4)      Style file contains an invalid MIDI channel
-    Error(5)      Style file bar is missing initialization data
+    Error(5)      Style file bar is missing initialization data or exceeds bar length
     Error(6)      Style file has insufficient bars
     Error(7)      Style file data exceeds buffer size
     Error(888)    MIDI input device error

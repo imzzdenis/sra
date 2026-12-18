@@ -1,6 +1,6 @@
 ==========================================================================
-***Software-based Real-time Arranger Version 4.33***
-............................12-16-2026 by ZZ-Denis @ NazoMusic
+***Software-based Real-time Arranger Version 4.34***
+............................12-18-2026 by ZZ-Denis @ NazoMusic
 ==========================================================================
 
 版權聲明:
@@ -83,6 +83,12 @@ SRA MIDI鍵盤指令區介紹:
    EX: Shift+Ab6+Tempo+  Transpose+
    EX: Shift+Ab6+Tempo-  Transpose-
    EX: Shift+Ab6+Shift   On Bass 開關切換.
+
+4.34版新增功能:
+* libsracore 升級至 1.18 版:
+  - 修正 sty.c 與 smf.c 的 .STY/.PRS Format B 轉換：在 --sra 1/2 模式下先於 tick 0 寫入 "SRA" metadata 並將 Setup 事件時間歸零，且在 sty_to_smf_sra1() 與 smf_to_format0() 保留結尾 SMF_META_END_OF_TRACK 對齊，修正結尾靜音小節造成載入失敗。
+  - 放寬 sracore_style.c 的 Format B 載入檢查：Fill A/B 允許大於 1 小節（執行期仍播第 1 小節後切回 Main）；若基礎區段 Intro A / Main A / Fill A / Ending A 為 0，則自動補為空白 1 小節並維持 B/C/D 原有退回機制。
+* 更新 Error(3) 與 Error(5) 錯誤碼說明。
 
 4.33版新增功能:
 * libsracore 升級至 1.17 版:
@@ -334,9 +340,9 @@ SRA format B —— 由 stl2mid / sty2mid --sra 2 產生:
 錯誤碼:
     Error(1)      找不到節奏檔
     Error(2)      節奏檔格式不合
-    Error(3)      節奏檔五個參數範圍不合
+    Error(3)      節奏檔參數範圍不合
     Error(4)      節奏檔包含無用的Channel控制
-    Error(5)      節奏檔每小節沒有初始化
+    Error(5)      節奏檔每小節沒有初始化或單一小節時間溢出
     Error(6)      節奏檔小節數不足
     Error(7)      節奏檔資料過大
     Error(888)    MIDI輸入設備錯誤
